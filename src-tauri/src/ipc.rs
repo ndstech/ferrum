@@ -2611,9 +2611,12 @@ pub async fn recent_windows(
 /// The default watched folder list (the user's Downloads folder).
 #[tauri::command]
 pub fn recent_default_folders() -> Vec<String> {
+    // Downloads, plus the AI-Output folder agents save file replies into (when it exists).
     crate::recent_files::downloads_dir()
-        .map(|d| vec![d.to_string_lossy().into_owned()])
-        .unwrap_or_default()
+        .into_iter()
+        .chain(crate::recent_files::ai_output_dir())
+        .map(|d| d.to_string_lossy().into_owned())
+        .collect()
 }
 
 /// Newly added top-level items (by creation time) of the watched folders.

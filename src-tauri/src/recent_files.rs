@@ -569,6 +569,13 @@ pub fn downloads_dir() -> Option<PathBuf> {
     None
 }
 
+/// Folder AI agents (Claude, Codex, GLM, Antigravity) save file replies into: `<profile>\AI-Output`.
+/// Returned only when it exists, so the default watch list stays unchanged for everyone else.
+pub fn ai_output_dir() -> Option<PathBuf> {
+    let dir = downloads_dir()?.parent()?.join("AI-Output");
+    dir.is_dir().then_some(dir)
+}
+
 // ── newly added items of watched folders ────────────────────────────────────
 
 /// Scan one folder's top level. Pure I/O on a worker; no recursion, no stat of children beyond
