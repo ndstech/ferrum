@@ -919,6 +919,7 @@ dependencies = [
  "unicode-normalization",
  "unrar",
  "ureq",
+ "windows",
  "windows-sys 0.61.2",
  "zeroize",
  "zip",

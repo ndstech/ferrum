@@ -739,8 +739,7 @@
   }
 
   // ── Cross-pane drag & drop (prototype dropOn overlay) ─────────────────
-  // Drag sources are handled here via DELEGATION: FileList rows carry
-  // data-path and stay untouched; dragstart bubbles up to this pane root.
+  // File rows carry data-path. Their dragstart event bubbles to this pane root.
   // MVP target rule: drops are accepted only from the OTHER pane.
   let dropHover = $state(false);
   let dropMove = $state(false);
@@ -885,6 +884,7 @@
       <PaneTree {paneId} onnavigate={navigate} />
     {/if}
     <FileList
+      filesDraggable={!inArchive}
       rows={visible}
       {selected}
       {cursor}

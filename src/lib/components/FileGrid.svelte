@@ -31,6 +31,7 @@
     onrowclick,
     onrowactivate,
     onup,
+    filesDraggable = false,
     /** F2-27 Thumbnail View: image rows preview through the `ferrum-media` protocol (FER-452). */
     thumbnails = false,
     /** FER-593: size level of the thumbnail boxes / columns. */
@@ -44,6 +45,7 @@
     onrowclick?: (row: Row, e: MouseEvent) => void;
     onrowactivate?: (row: Row) => void;
     onup?: () => void;
+    filesDraggable?: boolean;
     thumbnails?: boolean;
     thumbSize?: ThumbSize;
     onthumbstep?: (delta: 1 | -1) => void;
@@ -131,6 +133,7 @@
         role="gridcell"
         aria-selected={selected.has(r.entry.path)}
         data-path={r.entry.path}
+        draggable={filesDraggable}
         onclick={(e) => onrowclick?.(r, e)}
         ondblclick={() => onrowactivate?.(r)}
       >

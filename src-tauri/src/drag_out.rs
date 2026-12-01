@@ -1,31 +1,17 @@
-//! FER-591: drag files OUT of Ferrum into a browser upload box, Explorer or any other app.
+//! FER-591: drag files out of Ferrum using a native Windows shell drag.
 //!
-//! The row drag in the webview is an HTML5 drag that only Ferrum understands. For other apps the
-//! drag is started natively instead: the shell builds the same data object Explorer uses
-//! (`SHCreateDataObject` from the parent folder PIDL and the child PIDLs: `CF_HDROP`, shell ID
-//! list, file contents, ...) and `SHDoDragDrop` runs the modal drag loop with the default drop
-//! source.
-//!
-//! Safety rules of this feature:
-//!
-//! * COPY only. The effect mask passed to `SHDoDragDrop` is `DROPEFFECT_COPY`, never MOVE or LINK,
-//!   so a drop target can never make Ferrum's files disappear or turn into shortcuts.
-//! * The paths are validated by the caller (`ipc.rs`, same gates as the clipboard copy); this
-//!   module adds the pure count / same-parent rules and does the COM work.
-//! * The drag runs on the main (WebView2) thread, which is already OLE-initialised and owns the
-//!   window the mouse is captured on. Every PIDL and the data object are released on all paths.
+//! A shell item array provides the file list (`CF_HDROP`) and shell formats for
+//! selections spanning one or more folders. The drag runs on the OLE-initialised
+//! main thread and offers copy only. IPC validates the source paths on disk.
 
 use crate::domain::{ErrorCode, FsError};
 
-/// Most items one drag may carry (same limit as the file clipboard).
-pub const MAX_ITEMS: usize = 10_000;
-
-/// Count rule: 1..=`MAX_ITEMS` paths.
+/// Count rule: one or more paths, up to the file clipboard limit.
 pub fn check_count(n: usize) -> Result<(), FsError> {
     if n == 0 {
         return Err(FsError::new(ErrorCode::InvalidPath, "Nothing to drag"));
     }
-    if n > MAX_ITEMS {
+    if n > crate::clipboard_files::MAX_ITEMS {
         return Err(FsError::new(
             ErrorCode::InvalidPath,
             "Too many items to drag (the limit is 10,000)",
@@ -34,168 +20,168 @@ pub fn check_count(n: usize) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Same-parent rule: the shell data object is built from ONE parent folder plus child PIDLs, and a
-/// pane selection always lives in one folder. Returns the parent folder (spelling of the first
-/// path). A path without a parent (a drive root) cannot be dragged.
-pub fn common_parent(paths: &[String]) -> Result<String, FsError> {
-    check_count(paths.len())?;
-    let parent_of = |p: &str| -> Result<String, FsError> {
-        std::path::Path::new(p)
-            .parent()
-            .and_then(|d| d.to_str())
-            .filter(|d| !d.is_empty())
-            .map(str::to_owned)
-            .ok_or_else(|| {
-                FsError::new(
+#[cfg(windows)]
+mod native {
+    use super::*;
+    use std::path::Path;
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::System::Com::{IBindCtx, IDataObject};
+    use windows::Win32::System::Ole::{DROPEFFECT_COPY, IDropSource};
+    use windows::Win32::UI::Shell::{
+        BHID_DataObject, Common::ITEMIDLIST, ILFree, SHCreateShellItemArrayFromIDLists,
+        SHDoDragDrop, SHParseDisplayName,
+    };
+    use windows::core::{Error, PCWSTR};
+
+    fn fail(operation: &str, error: Error) -> FsError {
+        FsError::new(
+            ErrorCode::Io,
+            format!("{operation} failed (HRESULT {:#010x})", error.code().0),
+        )
+    }
+
+    struct Pidl(*mut ITEMIDLIST);
+
+    impl Pidl {
+        fn parse(path: &str) -> Result<Self, FsError> {
+            if Path::new(path)
+                .parent()
+                .is_none_or(|parent| parent.as_os_str().is_empty())
+            {
+                return Err(FsError::new(
                     ErrorCode::InvalidPath,
                     "A drive or share root cannot be dragged",
                 )
-                .with_path(p)
-            })
-    };
-    let first = parent_of(&paths[0])?;
-    let key = |s: &str| {
-        s.trim_end_matches(['\\', '/'])
-            .to_lowercase()
-            .replace('/', "\\")
-    };
-    for p in &paths[1..] {
-        if key(&parent_of(p)?) != key(&first) {
-            return Err(FsError::new(
-                ErrorCode::InvalidPath,
-                "All dragged items must be in the same folder",
-            )
-            .with_path(p));
-        }
-    }
-    Ok(first)
-}
-
-/// Runs the native drag. Must be called on the main thread. Returns `true` when the target
-/// accepted a copy.
-#[cfg(windows)]
-pub fn run_drag(hwnd: isize, parent: &str, paths: &[String]) -> Result<bool, FsError> {
-    use core::ffi::c_void;
-    use windows_sys::Win32::System::Ole::{DROPEFFECT_COPY, DROPEFFECT_NONE};
-    use windows_sys::Win32::UI::Shell::Common::ITEMIDLIST;
-    use windows_sys::Win32::UI::Shell::{
-        ILFindLastID, ILFree, SHCreateDataObject, SHDoDragDrop, SHParseDisplayName,
-    };
-    use windows_sys::core::GUID;
-
-    // IID_IDataObject {0000010e-0000-0000-C000-000000000046}
-    const IID_IDATAOBJECT: GUID = GUID {
-        data1: 0x0000_010e,
-        data2: 0,
-        data3: 0,
-        data4: [0xC0, 0, 0, 0, 0, 0, 0, 0x46],
-    };
-
-    fn fail(what: &str, hr: i32) -> FsError {
-        FsError::new(ErrorCode::Io, format!("{what} failed (HRESULT {hr:#010x})"))
-    }
-
-    /// Owns absolute PIDLs from `SHParseDisplayName`; frees them on drop (success and error).
-    struct Pidls(Vec<*mut ITEMIDLIST>);
-    impl Drop for Pidls {
-        fn drop(&mut self) {
-            for p in self.0.drain(..) {
-                // SAFETY: each pointer came from SHParseDisplayName (CoTaskMem allocation) and is
-                // freed exactly once here.
-                unsafe { ILFree(p) };
+                .with_path(path));
             }
-        }
-    }
-
-    /// Owns one reference to the data object; releases it on drop.
-    struct DataObject(*mut c_void);
-    impl Drop for DataObject {
-        fn drop(&mut self) {
-            // SAFETY: `self.0` is a live COM object. Slot 2 of every COM vtable is
-            // IUnknown::Release; the first pointer-sized field of the object is the vtable.
+            let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
+            let mut pidl = Self(std::ptr::null_mut());
+            // SAFETY: the null-terminated path and PIDL out pointer are valid for the call.
             unsafe {
-                let vtbl = *(self.0 as *const *const usize);
-                let release: unsafe extern "system" fn(*mut c_void) -> u32 =
-                    core::mem::transmute(*vtbl.add(2));
-                release(self.0);
+                SHParseDisplayName(
+                    PCWSTR(wide.as_ptr()),
+                    None::<&IBindCtx>,
+                    &mut pidl.0,
+                    0,
+                    None,
+                )
+            }
+            .map_err(|error| fail("SHParseDisplayName", error).with_path(path))?;
+            Ok(pidl)
+        }
+    }
+
+    impl Drop for Pidl {
+        fn drop(&mut self) {
+            // SAFETY: the shell allocated each non-null PIDL, and this is its only owner.
+            if !self.0.is_null() {
+                unsafe { ILFree(Some(self.0)) };
             }
         }
     }
 
-    fn parse(path: &str) -> Result<*mut ITEMIDLIST, FsError> {
-        let wide: Vec<u16> = path.encode_utf16().chain(Some(0)).collect();
-        let mut pidl: *mut ITEMIDLIST = core::ptr::null_mut();
-        // SAFETY: `wide` is NUL-terminated and outlives the call; `pidl` is a valid out pointer;
-        // no bind context and no attribute query.
-        let hr = unsafe {
-            SHParseDisplayName(
-                wide.as_ptr(),
-                core::ptr::null_mut(),
-                &mut pidl,
-                0,
-                core::ptr::null_mut(),
+    fn data_object(paths: &[String]) -> Result<IDataObject, FsError> {
+        let pidls = paths
+            .iter()
+            .map(|path| Pidl::parse(path))
+            .collect::<Result<Vec<_>, _>>()?;
+        let ids: Vec<_> = pidls.iter().map(|pidl| pidl.0.cast_const()).collect();
+        // SAFETY: the absolute PIDLs are valid for the call, and the returned array owns its items.
+        let items = unsafe { SHCreateShellItemArrayFromIDLists(&ids) }
+            .map_err(|error| fail("SHCreateShellItemArrayFromIDLists", error))?;
+        // SAFETY: BHID_DataObject requests the shell's IDataObject for these items.
+        unsafe { items.BindToHandler(None::<&IBindCtx>, &BHID_DataObject) }
+            .map_err(|error| fail("IShellItemArray::BindToHandler", error))
+    }
+
+    /// Must run on the main thread. Returns true when the target accepted a copy.
+    pub fn run_drag(hwnd: isize, paths: &[String]) -> Result<bool, FsError> {
+        let data = data_object(paths)?;
+        // SAFETY: the window belongs to this OLE thread and data stays live throughout the drag.
+        // Passing no drop source selects the shell's default source.
+        let effect = unsafe {
+            SHDoDragDrop(
+                Some(HWND(hwnd as _)),
+                &data,
+                None::<&IDropSource>,
+                DROPEFFECT_COPY,
             )
-        };
-        if hr < 0 || pidl.is_null() {
-            return Err(fail("SHParseDisplayName", hr).with_path(path));
         }
-        Ok(pidl)
+        .map_err(|error| fail("SHDoDragDrop", error))?;
+        Ok(effect.0 & DROPEFFECT_COPY.0 != 0)
     }
 
-    let mut owned = Pidls(Vec::with_capacity(paths.len() + 1));
-    let parent_pidl = parse(parent)?;
-    owned.0.push(parent_pidl);
-    let mut children: Vec<*const ITEMIDLIST> = Vec::with_capacity(paths.len());
-    for p in paths {
-        let abs = parse(p)?;
-        owned.0.push(abs);
-        // SAFETY: `abs` is a valid absolute PIDL; the returned pointer points INTO it (no
-        // allocation), so it stays valid until `owned` is dropped and is never freed separately.
-        children.push(unsafe { ILFindLastID(abs) });
-    }
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
+        use windows::Win32::System::Ole::{
+            CF_HDROP, OleInitialize, OleUninitialize, ReleaseStgMedium,
+        };
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 
-    let mut raw: *mut c_void = core::ptr::null_mut();
-    // SAFETY: `parent_pidl` and `children` (len == paths.len() <= MAX_ITEMS) are valid PIDLs kept
-    // alive by `owned`; `raw` is a valid out pointer; no aggregation (null inner object).
-    let hr = unsafe {
-        SHCreateDataObject(
-            parent_pidl,
-            children.len() as u32,
-            children.as_ptr(),
-            core::ptr::null_mut(),
-            &IID_IDATAOBJECT,
-            &mut raw,
-        )
-    };
-    if hr < 0 || raw.is_null() {
-        return Err(fail("SHCreateDataObject", hr));
+        #[test]
+        fn exposes_all_selected_files_as_hdrop() {
+            struct OleApartment;
+            impl Drop for OleApartment {
+                fn drop(&mut self) {
+                    // SAFETY: balances OleInitialize on the same thread.
+                    unsafe { OleUninitialize() };
+                }
+            }
+            // SAFETY: initialise OLE on the test thread before accessing shell interfaces.
+            unsafe { OleInitialize(None) }.unwrap();
+            let _ole = OleApartment;
+            let temp = tempfile::tempdir().unwrap();
+            let other = temp.path().join("other");
+            std::fs::create_dir(&other).unwrap();
+            let paths = [
+                temp.path().join("first.txt"),
+                temp.path().join("second file.txt"),
+                other.join("third.txt"),
+            ]
+            .map(|path| {
+                std::fs::write(&path, "").unwrap();
+                path.into_os_string().into_string().unwrap()
+            });
+            let format = FORMATETC {
+                cfFormat: CF_HDROP.0,
+                dwAspect: DVASPECT_CONTENT.0,
+                lindex: -1,
+                tymed: TYMED_HGLOBAL.0 as u32,
+                ..Default::default()
+            };
+            for selected in [&paths[..1], &paths[..2], &paths[..]] {
+                let data = data_object(selected).unwrap();
+                // SAFETY: the requested medium is an HGLOBAL owned by the caller on success.
+                let mut medium = unsafe { data.GetData(&format) }.unwrap();
+                assert_eq!(medium.tymed, TYMED_HGLOBAL.0 as u32);
+                // SAFETY: the live CF_HDROP HGLOBAL contains the shell file list.
+                let actual = unsafe {
+                    let drop = HDROP(medium.u.hGlobal.0);
+                    let count = DragQueryFileW(drop, u32::MAX, None);
+                    let paths = (0..count)
+                        .map(|index| {
+                            let len = DragQueryFileW(drop, index, None) as usize;
+                            let mut name = vec![0; len + 1];
+                            DragQueryFileW(drop, index, Some(&mut name));
+                            String::from_utf16_lossy(&name[..len])
+                        })
+                        .collect::<Vec<_>>();
+                    ReleaseStgMedium(&mut medium);
+                    paths
+                };
+                assert_eq!(actual, selected);
+            }
+        }
     }
-    let data = DataObject(raw);
-
-    let mut effect: u32 = DROPEFFECT_NONE;
-    // SAFETY: `data.0` is a live IDataObject, `hwnd` is the Ferrum window handle (main thread),
-    // null drop source = the shell's default one, COPY is the only allowed effect, `effect` is a
-    // valid out pointer. The call returns when the drag ends.
-    let hr = unsafe {
-        SHDoDragDrop(
-            hwnd as _,
-            data.0,
-            core::ptr::null_mut(),
-            DROPEFFECT_COPY,
-            &mut effect,
-        )
-    };
-    drop(data);
-    drop(owned);
-    // DRAGDROP_S_DROP (0x40100) and DRAGDROP_S_CANCEL (0x40101) are success codes (hr >= 0).
-    if hr < 0 {
-        return Err(fail("SHDoDragDrop", hr));
-    }
-    Ok(effect & DROPEFFECT_COPY != 0)
 }
+
+#[cfg(windows)]
+pub use native::run_drag;
 
 #[cfg(not(windows))]
-pub fn run_drag(_hwnd: isize, _parent: &str, _paths: &[String]) -> Result<bool, FsError> {
+pub fn run_drag(_hwnd: isize, _paths: &[String]) -> Result<bool, FsError> {
     Err(FsError::new(
         ErrorCode::Unsupported,
         "Dragging files out requires Windows",
@@ -206,8 +192,7 @@ pub fn run_drag(_hwnd: isize, _parent: &str, _paths: &[String]) -> Result<bool, 
 #[cfg(windows)]
 pub fn shift_down() -> bool {
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_SHIFT};
-    // SAFETY: GetAsyncKeyState has no preconditions; the high bit of the result means "down" now,
-    // whatever thread the command runs on.
+    // SAFETY: GetAsyncKeyState has no preconditions; the high bit means down now.
     unsafe { GetAsyncKeyState(VK_SHIFT as i32) < 0 }
 }
 
@@ -220,44 +205,12 @@ pub fn shift_down() -> bool {
 mod tests {
     use super::*;
 
-    fn v(a: &[&str]) -> Vec<String> {
-        a.iter().map(|s| s.to_string()).collect()
-    }
-
     #[test]
     fn count_limits() {
+        let max = crate::clipboard_files::MAX_ITEMS;
         assert!(check_count(0).is_err());
         assert!(check_count(1).is_ok());
-        assert!(check_count(MAX_ITEMS).is_ok());
-        assert!(check_count(MAX_ITEMS + 1).is_err());
-    }
-
-    #[test]
-    fn empty_list_is_refused() {
-        assert!(common_parent(&[]).is_err());
-    }
-
-    #[test]
-    fn same_parent_is_accepted_case_insensitively() {
-        let p =
-            common_parent(&v(&["C:\\Data\\a.txt", "c:\\data\\b.txt", "C:\\Data\\sub"])).unwrap();
-        assert_eq!(p, "C:\\Data");
-    }
-
-    #[test]
-    fn different_parents_are_refused() {
-        let e = common_parent(&v(&["C:\\Data\\a.txt", "C:\\Other\\b.txt"])).unwrap_err();
-        assert_eq!(e.code, ErrorCode::InvalidPath);
-    }
-
-    #[test]
-    fn drive_root_is_refused() {
-        assert!(common_parent(&v(&["C:\\"])).is_err());
-    }
-
-    #[test]
-    fn too_many_items_are_refused_before_any_path_work() {
-        let many = vec!["C:\\Data\\a.txt".to_string(); MAX_ITEMS + 1];
-        assert!(common_parent(&many).is_err());
+        assert!(check_count(max).is_ok());
+        assert!(check_count(max + 1).is_err());
     }
 }

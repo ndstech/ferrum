@@ -64,6 +64,7 @@
     onrowclick,
     onrowactivate,
     onup,
+    filesDraggable = false,
   }: {
     rows: Row[];
     selected?: Set<string>;
@@ -91,6 +92,7 @@
     onrowclick?: (row: Row, e: MouseEvent) => void;
     onrowactivate?: (row: Row) => void;
     onup?: () => void;
+    filesDraggable?: boolean;
   } = $props();
 
   const brief = $derived(mode === 'brief');
@@ -564,10 +566,11 @@
   {:else if loading}
     <div class="state"><div class="stateText">Loading…</div></div>
   {:else if view.mode === 'grid'}
-    <FileGrid {rows} {selected} {cursor} {onrowclick} {onrowactivate} {onup} />
+    <FileGrid {rows} {selected} {cursor} {onrowclick} {onrowactivate} {onup} {filesDraggable} />
   {:else if thumbnails}
     <FileGrid
       {rows}
+      {filesDraggable}
       {selected}
       {cursor}
       {onrowclick}
@@ -633,7 +636,8 @@
             aria-rowindex={start + i + 2}
             aria-selected={selected.has(r.entry.path)}
             data-path={r.entry.path}
-            tabindex="-1"
+            draggable={filesDraggable && renamingPath !== r.entry.path}
+            tabindex={filesDraggable ? undefined : -1}
             title={commentsView && comments?.[r.entry.name] ? comments[r.entry.name] : undefined}
             onclick={(e) => onrowclick?.(r, e)}
             ondblclick={() => onrowactivate?.(r)}

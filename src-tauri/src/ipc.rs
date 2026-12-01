@@ -1098,20 +1098,18 @@ pub async fn start_file_drag(
 ) -> Result<String, FsError> {
     crate::drag_out::check_count(paths.len())?;
     let hwnd = clipboard_owner_hwnd(&window)?;
-    let (checked, parent) = spawn_blocking(move || {
-        let checked = paths
+    let checked = spawn_blocking(move || {
+        paths
             .iter()
             .map(|p| check_clipboard_source(p, false))
-            .collect::<Result<Vec<_>, _>>()?;
-        let parent = crate::drag_out::common_parent(&checked)?;
-        Ok::<_, FsError>((checked, parent))
+            .collect::<Result<Vec<_>, _>>()
     })
     .await
     .map_err(|e| FsError::new(crate::domain::ErrorCode::Io, e.to_string()))??;
     let (tx, rx) = std::sync::mpsc::channel();
     window
         .run_on_main_thread(move || {
-            let _ = tx.send(crate::drag_out::run_drag(hwnd, &parent, &checked));
+            let _ = tx.send(crate::drag_out::run_drag(hwnd, &checked));
         })
         .map_err(|e| FsError::new(crate::domain::ErrorCode::Io, e.to_string()))?;
     // The drag loop blocks the main thread until the mouse is released; wait off the async pool.
