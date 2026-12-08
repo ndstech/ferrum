@@ -214,11 +214,28 @@
     cursor = next;
   }
 
+  /** Columns of the visible Grid / Thumbnail layout (0 in list mode); read from the CSS grid. */
+  function gridColumns(target: EventTarget | null): number {
+    if (!(target instanceof HTMLElement)) return 0;
+    const grid = target.querySelector<HTMLElement>('.grid');
+    if (!grid) return 0;
+    const tracks = getComputedStyle(grid).gridTemplateColumns;
+    const n = tracks && tracks !== 'none' ? tracks.trim().split(/\s+/).length : 0;
+    return n > 0 ? n : 1;
+  }
+
   function onListKey(e: KeyboardEvent) {
     ui.activate(paneId);
     // FER-484: Alt+Down belongs to the folder history dropdown, not to cursor movement.
     if (e.altKey && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) return;
-    const delta = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+    // Grid / Thumbnail View: Up/Down move one visual row (= `cols` items), Left/Right one item.
+    const cols = gridColumns(e.currentTarget);
+    const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+    let delta = e.key === 'ArrowDown' ? cols || 1 : e.key === 'ArrowUp' ? -(cols || 1) : 0;
+    if (cols > 0 && plain) {
+      if (e.key === 'ArrowRight') delta = 1;
+      else if (e.key === 'ArrowLeft') delta = -1;
+    }
     if (delta !== 0) {
       e.preventDefault();
       moveCursorTo(moveCursor(visible, cursor, delta), e);
@@ -234,7 +251,7 @@
       e.preventDefault();
       const body = e.currentTarget instanceof HTMLElement ? e.currentTarget : null;
       const rowH = body?.querySelector('[data-path]')?.getBoundingClientRect().height || 26;
-      const page = Math.max(1, Math.floor((body?.clientHeight || 0) / rowH) - 1);
+      const page = Math.max(1, Math.floor((body?.clientHeight || 0) / rowH) - 1) * (cols || 1);
       moveCursorTo(moveCursor(visible, cursor, e.key === 'PageDown' ? page : -page), e);
       return;
     }

@@ -261,6 +261,9 @@
   $effect(() => {
     const path = cursor;
     if (!path || !bodyEl) return;
+    // Grid / Thumbnail View has its own 2-D layout (FileGrid scrolls the cursor cell into view);
+    // list row math here would yank the scroll to a wrong offset on every click.
+    if (view.mode === 'grid' || thumbnails) return;
     const idx = rows.findIndex((r) => r.entry.path === path);
     if (idx < 0) return;
     const vp = viewportOverride ?? bodyEl.clientHeight;
