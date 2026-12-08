@@ -374,7 +374,8 @@
     if (contextMenu.isOpen || renamingPath) return;
     const el = menuOpener;
     menuOpener = undefined;
-    if (el?.isConnected) el.focus();
+    // Draggable rows are not focusable: the list itself takes the focus back then.
+    if (el?.isConnected) (el.hasAttribute('tabindex') ? el : bodyEl)?.focus();
   });
 
   // ── Inline rename (explicit row-only action; registry Rename opens dialog) ──
