@@ -15,7 +15,14 @@ import { copyText } from './clipboard';
 import { copySelectionToClipboard, pasteFromClipboard } from './stores/fileClipboard';
 import { rootOf } from './format';
 import { toast } from './stores/toastStore.svelte';
-import { folderCopyText, namesText, pathsText, pickCopyEntries, type CopyEntry } from './copyPath';
+import {
+  folderCopyText,
+  namesText,
+  pathsText,
+  pickCopyEntries,
+  quotedPathsText,
+  type CopyEntry,
+} from './copyPath';
 import {
   applySavedSelection,
   formatDetails,
@@ -670,6 +677,17 @@ export const actions: Action[] = [
     run: () => {
       const items = copyTargets();
       void copyWithToast(pathsText(items), `${items.length} path`, 'Copy Paths');
+    },
+  },
+  {
+    id: 'commands.copyQuotedPaths',
+    label: 'Copy Paths For File Dialog',
+    group: 'Commands',
+    shortcut: ctrl('4'),
+    available: () => activePane() !== undefined,
+    run: () => {
+      const items = copyTargets();
+      void copyWithToast(quotedPathsText(items), `${items.length} path (dialog)`, 'Copy Paths');
     },
   },
   {
@@ -1498,6 +1516,7 @@ export const menuGroups: {
       'commands.copyFolderPath',
       'commands.copyItemNames',
       'commands.copyItemPaths',
+      'commands.copyQuotedPaths',
       'commands.sourceTarget',
       'commands.targetSource',
       'nav.up',

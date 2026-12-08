@@ -7,6 +7,7 @@ import {
   namesText,
   parentFolder,
   pathsText,
+  quotedPathsText,
   pickCopyEntries,
 } from './copyPath';
 
@@ -100,5 +101,15 @@ describe('helpers', () => {
   it('parentFolder', () => {
     expect(parentFolder('C:\\a\\b.txt')).toBe('C:\\a');
     expect(parentFolder('C:\\b.txt')).toBe('C:\\');
+  });
+});
+
+describe('quotedPathsText', () => {
+  it('joins quoted full paths on one line', () => {
+    const items = [
+      { name: 'a b.xlsx', path: 'C:\\d\\a b.xlsx' },
+      { name: 'c.txt', path: 'C:\\d\\c.txt' },
+    ];
+    expect(quotedPathsText(items)).toBe('"C:\\d\\a b.xlsx" "C:\\d\\c.txt"');
   });
 });
