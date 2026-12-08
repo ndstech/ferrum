@@ -102,7 +102,7 @@
   });
 </script>
 
-<img bind:this={el} class="thumb" {src} alt="" decoding="async" {onerror} />
+<img bind:this={el} class="thumb" {src} alt="" decoding="async" draggable="false" {onerror} />
 
 <style>
   .thumb {

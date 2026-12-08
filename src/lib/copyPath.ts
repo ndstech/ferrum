@@ -67,6 +67,14 @@ export function pathsText(entries: readonly CopyEntry[]): string {
   return entries.map((e) => itemPathText(e.path)).join(EOL);
 }
 
+/**
+ * Ctrl+4 text: `"a" "b"` on ONE line, which the Windows Open dialog's "File name" box reads as a
+ * multi-file selection. Windows paths cannot contain `"`, so no escaping is needed.
+ */
+export function quotedPathsText(entries: readonly CopyEntry[]): string {
+  return entries.map((e) => `"${itemPathText(e.path)}"`).join(' ');
+}
+
 /** Ctrl+1 text: pane folder, or the cursor item's folder when the pane has none. */
 export function folderCopyText(paneFolder: string, cursor: CopyEntry | undefined): string {
   if (paneFolder.trim() !== '') return folderPathText(paneFolder);
