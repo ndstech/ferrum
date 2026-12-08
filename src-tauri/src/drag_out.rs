@@ -171,7 +171,12 @@ mod native {
                     ReleaseStgMedium(&mut medium);
                     paths
                 };
-                assert_eq!(actual, selected);
+                // The shell may expand an 8.3 TEMP path (CI: RUNNER~1), so compare real paths.
+                let real = |p: &String| std::fs::canonicalize(p).unwrap();
+                assert_eq!(
+                    actual.iter().map(real).collect::<Vec<_>>(),
+                    selected.iter().map(real).collect::<Vec<_>>()
+                );
             }
         }
     }
