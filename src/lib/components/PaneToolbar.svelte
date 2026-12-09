@@ -91,7 +91,10 @@
   }
   function pickView(mode: 'details' | 'grid') {
     view.set(mode);
-    closeView(true);
+    // The arrow keys must work right away: hand the focus to this pane's file list.
+    const list = viewWrap?.closest('section.pane')?.querySelector<HTMLElement>('[data-pane-list]');
+    closeView(!list);
+    list?.focus();
   }
   function onViewBtnKey(e: KeyboardEvent) {
     if (e.key === 'ArrowDown' && !viewOpen) {
