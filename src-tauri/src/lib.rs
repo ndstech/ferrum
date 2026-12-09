@@ -70,6 +70,7 @@ pub mod sync_engine;
 pub mod sync_incremental;
 pub mod tree_source;
 pub mod watch;
+pub mod window_state;
 
 /// Product name kept in sync with `src/lib/version.ts`.
 pub const APP_NAME: &str = "Ferrum";
@@ -101,10 +102,10 @@ pub fn run() {
     // `dataDirectory` only accepts paths relative to the app local dir, so with a profile the config windows are
     // not auto-created; `setup` builds them with an absolute data directory instead.
     let test_profile = profile::profile_dir();
-    if test_profile.is_some() {
-        for window in context.config_mut().app.windows.iter_mut() {
-            window.create = false;
-        }
+    // The main window is also built by hand when no profile is set: it starts hidden so the saved
+    // geometry (`window_state`) is applied before it is first shown (no flash at the wrong size).
+    for window in context.config_mut().app.windows.iter_mut() {
+        window.create = false;
     }
     media_protocol::register(tauri::Builder::default())
         .invoke_handler(tauri::generate_handler![
@@ -311,6 +312,7 @@ pub fn run() {
         // reclaim them). The hook runs on the UI thread, so it only drains the registry; the
         // guards are dropped on a blocking worker.
         .on_window_event(|window, event| {
+            window_state::on_window_event(window, event);
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 close_guard::handle_close_requested(window, api);
             }
@@ -332,13 +334,22 @@ pub fn run() {
                 )?;
             }
             use tauri::Manager;
-            if let Some(root) = &test_profile {
-                for config in app.config().app.windows.clone() {
-                    tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?
+            for config in app.config().app.windows.clone() {
+                let mut builder = tauri::WebviewWindowBuilder::from_config(app.handle(), &config)?;
+                if let Some(root) = &test_profile {
+                    builder = builder
                         .title(format!("{} - Profil uji", config.title))
-                        .data_directory(profile::webview_in(root))
-                        .build()?;
+                        .data_directory(profile::webview_in(root));
                 }
+                if config.label == "main" {
+                    let window = builder.visible(false).build()?;
+                    // Test profile: its own config dir, so tests never read or write the real state.
+                    window_state::restore_and_show(&window, profile::config_dir(app.handle()));
+                } else {
+                    builder.build()?;
+                }
+            }
+            if test_profile.is_some() {
                 eprintln!(
                     "ferrum: test profile active (FERRUM_PROFILE_DIR); real profile and AI key untouched"
                 );
@@ -443,6 +454,7 @@ pub fn run() {
             // LC-2: a run in progress stops after its current file and is recorded as
             // Interrupted; the host role is released so another instance takes over at once.
             if let tauri::RunEvent::Exit = event {
+                window_state::save_now();
                 automation::commands::stop_host(app);
             }
         });
