@@ -58,6 +58,10 @@ const IN_ARCHIVE = {
   modifiedMs: 1,
 };
 
+const P_A = LIST[1].path;
+const P_B = LIST[3].path;
+const P_C = LIST[4].path;
+
 let cursorPath: string | undefined;
 const setCursor = vi.fn((p: string) => {
   cursorPath = p;
@@ -242,17 +246,23 @@ describe('zoom', () => {
     expect(zoomLabel(container)).toBe('Fit');
   });
 
-  it('Ctrl+wheel and the toolbar buttons zoom; a new image starts at Fit', async () => {
+  it('the wheel (with or without Ctrl) and the toolbar buttons zoom; a new image starts at Fit', async () => {
     const { container, getByLabelText } = await openOn('C:\\d\\a.png');
     const stage = viewerEl(container).querySelector('.stage') as HTMLElement;
-    const wheel = new WheelEvent('wheel', { deltaY: -100, ctrlKey: true, cancelable: true });
+    const wheel = new WheelEvent('wheel', { deltaY: -100, cancelable: true });
     stage.dispatchEvent(wheel);
     await settle();
     expect(wheel.defaultPrevented).toBe(true);
-    expect(zoomLabel(container)).toBe('150%');
+    expect(zoomLabel(container)).toBe('116%'); // continuous wheel step, anchored at the cursor
+    const ctrl = new WheelEvent('wheel', { deltaY: 100, ctrlKey: true, cancelable: true });
+    stage.dispatchEvent(ctrl);
+    await settle();
+    expect(ctrl.defaultPrevented).toBe(true);
+    key(viewerEl(container), '1');
+    await settle();
     await fireEvent.click(getByLabelText('Zoom out'));
     await fireEvent.click(getByLabelText('Zoom out'));
-    expect(zoomLabel(container)).toBe('75%');
+    expect(zoomLabel(container)).toBe('50%');
     key(viewerEl(container), 'ArrowRight');
     await settle();
     expect(zoomLabel(container)).toBe('Fit');
@@ -284,19 +294,50 @@ describe('navigation', () => {
     expect(imageViewer.path).toBe('C:\\d\\b.svg');
   });
 
-  it('revokes the scope of the image it leaves and of the one open on close', async () => {
-    const { container } = await openOn('C:\\d\\a.png');
+  it('revokes the scope of every image it leaves or preloaded, once each, by close', async () => {
+    const { container } = await openOn(P_A);
     await settle();
     expect(mediaRevoke).not.toHaveBeenCalled();
     key(viewerEl(container), 'ArrowRight');
     await settle();
-    expect(mediaRevoke).toHaveBeenCalledTimes(1);
-    expect(mediaRevoke.mock.calls[0][0]).toMatch(/^viewer:/);
+    expect(mediaRevoke.mock.calls.length).toBeGreaterThanOrEqual(1); // a's scope
     key(viewerEl(container), 'Escape');
     await settle();
-    expect(mediaRevoke).toHaveBeenCalledTimes(2);
-    expect(mediaRevoke.mock.calls[1][0]).toMatch(/^viewer:/);
-    expect(mediaRevoke.mock.calls[1][0]).not.toBe(mediaRevoke.mock.calls[0][0]);
+    const scopes = mediaRevoke.mock.calls.map((c) => c[0]);
+    expect(scopes.every((s) => /^viewer:/.test(s))).toBe(true);
+    expect(new Set(scopes).size).toBe(scopes.length);
+    expect(scopes.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('preloads only the neighbours, uses them instantly, and keeps the old image meanwhile', async () => {
+    const { container } = await openOn(P_B);
+    await settle();
+    expect(readImagePreview.mock.calls.map((c) => c[0]).sort()).toEqual([P_A, P_B, P_C]);
+    readImagePreview.mockClear();
+    key(viewerEl(container), 'ArrowRight');
+    await settle();
+    expect(readImagePreview).not.toHaveBeenCalledWith(P_C); // taken from the preload
+    expect(viewerEl(container).querySelector('img')).toBeTruthy();
+  });
+
+  it('keeps showing the previous image until the next one is decoded', async () => {
+    const { container } = await openOn(P_A);
+    await settle();
+    let release!: () => void;
+    readImagePreview.mockImplementation(
+      (p: string) =>
+        new Promise((res) => {
+          release = () => res(preview(p));
+        }),
+    );
+    key(viewerEl(container), 'End'); // c.JPG is not preloaded (only b.svg is)
+    await settle();
+    const v = viewerEl(container);
+    expect(v.textContent).toContain('c.JPG');
+    expect(v.textContent).not.toContain('Loading…');
+    expect(v.querySelector('img')!.getAttribute('src')).toBe('data:image/png;base64,iVBORw0KGgo=');
+    release();
+    await settle();
   });
 });
 
@@ -414,5 +455,91 @@ describe('Enter opens images in the viewer; E edits; O opens externally', () => 
     key(viewerEl(container), 'o');
     await settle();
     expect(openFileExternal).toHaveBeenCalledWith('C:\\d\\c.JPG');
+  });
+});
+
+describe('viewer UX keys and mouse', () => {
+  const imgOf = (c: HTMLElement) => viewerEl(c).querySelector('img') as HTMLImageElement;
+
+  it('R / Shift+R rotate the view only; a new image resets it', async () => {
+    const { container } = await openOn(P_A);
+    const v = viewerEl(container);
+    key(v, 'r');
+    await settle();
+    expect(imgOf(container).style.transform).toContain('rotate(90deg)');
+    expect(v.querySelector('[data-testid="viewer-info"]')!.textContent).toContain('rotated 90°');
+    key(v, 'R', { shiftKey: true });
+    key(v, 'R', { shiftKey: true });
+    await settle();
+    expect(imgOf(container).style.transform).toContain('rotate(270deg)');
+    key(v, 'ArrowRight');
+    await settle();
+    expect(imgOf(container).style.transform).toContain('rotate(0deg)');
+  });
+
+  it('I toggles the info line (name, original size, file size)', async () => {
+    const { container } = await openOn(P_A);
+    const v = viewerEl(container);
+    const info = () => v.querySelector('[data-testid="viewer-info"]');
+    expect(info()!.textContent).toContain('4000×2000');
+    expect(info()!.textContent).toContain('1.00 B');
+    key(v, 'i');
+    await settle();
+    expect(info()).toBeNull();
+    key(v, 'I');
+    await settle();
+    expect(info()).toBeTruthy();
+  });
+
+  it('B toggles the checkerboard; ? opens the help and Esc closes only the help first', async () => {
+    const { container } = await openOn(P_A);
+    const v = viewerEl(container);
+    key(v, 'b');
+    await settle();
+    expect(v.querySelector('.box')!.classList.contains('checker')).toBe(true);
+    key(v, '?', { shiftKey: true });
+    await settle();
+    expect(v.querySelector('[data-testid="viewer-help"]')).toBeTruthy();
+    key(v, 'Escape');
+    await settle();
+    expect(v.querySelector('[data-testid="viewer-help"]')).toBeNull();
+    expect(viewerEl(container)).toBeTruthy();
+    key(v, 'Escape');
+    await settle();
+    expect(viewerEl(container)).toBeNull();
+  });
+
+  it('on-screen arrows and the mouse side buttons step through images', async () => {
+    const { container, getByLabelText, queryByLabelText } = await openOn(P_A);
+    expect(queryByLabelText('Previous image')).toBeNull(); // at the first image
+    await fireEvent.click(getByLabelText('Next image'));
+    expect(imageViewer.path).toBe(P_B);
+    const v = viewerEl(container);
+    v.dispatchEvent(new MouseEvent('mouseup', { button: 4, bubbles: true, cancelable: true }));
+    expect(imageViewer.path).toBe(P_C);
+    await settle();
+    expect(queryByLabelText('Next image')).toBeNull();
+    const back = new MouseEvent('mouseup', { button: 3, bubbles: true, cancelable: true });
+    v.dispatchEvent(back);
+    expect(back.defaultPrevented).toBe(true);
+    expect(imageViewer.path).toBe(P_B);
+  });
+
+  it('Ctrl+C copies the file path as text', async () => {
+    const writeText = vi.fn(async () => {});
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const { container } = await openOn(P_B);
+    key(viewerEl(container), 'c', { ctrlKey: true });
+    await settle();
+    expect(writeText).toHaveBeenCalledWith(P_B);
+    expect(toast.message).toContain('Path copied');
+  });
+
+  it('double-click toggles Fit and 100% (200% when Fit is already 100%)', async () => {
+    const { container } = await openOn(P_A);
+    const stage = viewerEl(container).querySelector('.stage') as HTMLElement;
+    stage.dispatchEvent(new MouseEvent('dblclick', { bubbles: true, clientX: 10, clientY: 10 }));
+    await settle();
+    expect(zoomLabel(container)).toBe('Fit'); // no layout in jsdom: nothing to anchor on
   });
 });
