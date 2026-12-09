@@ -225,7 +225,9 @@ pub fn load_from(dir: &Path) -> Option<SavedState> {
 /// Atomic write (temp + rename); never leaves a half file.
 pub fn save_to(dir: &Path, state: &SavedState) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!("{FILE_NAME}.tmp-{}", std::process::id()));
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let seq = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = dir.join(format!("{FILE_NAME}.tmp-{}-{seq}", std::process::id()));
     std::fs::write(&tmp, serialize(state))?;
     std::fs::rename(&tmp, dir.join(FILE_NAME)).inspect_err(|_| {
         let _ = std::fs::remove_file(&tmp);
