@@ -38,11 +38,25 @@ export interface PaneViewState {
   filterPattern: string;
 }
 
+const SORT_KEYS: readonly SortSpec['key'][] = ['name', 'size', 'modified', 'extension', 'unsorted'];
+
+/** Validate a stored sort; anything unknown (or missing) is null (= Name ascending). */
+export function parseSortSpec(v: unknown): SortSpec | null {
+  const o = v as { key?: unknown; dir?: unknown } | null | undefined;
+  if (!o || typeof o !== 'object') return null;
+  if (!SORT_KEYS.includes(o.key as SortSpec['key'])) return null;
+  if (o.dir !== 1 && o.dir !== -1) return null;
+  return { key: o.key as SortSpec['key'], dir: o.dir };
+}
+
+/** The last sort the user chose; new pane view states start with it (null = Name ascending). */
+let lastSortInit: SortSpec | null = null;
+
 function initialPane(): PaneViewState {
   return {
     viewMode: 'full',
     thumbSize: DEFAULT_THUMB_SIZE,
-    sort: { key: 'name', dir: 1 },
+    sort: lastSortInit ? { ...lastSortInit } : { key: 'name', dir: 1 },
     reversed: false,
     filterMode: 'all',
     filterPattern: '',
@@ -54,6 +68,17 @@ class ViewStateStore {
     0: initialPane(),
     1: initialPane(),
   });
+
+  /** The last sort chosen by the user (persisted in prefs); the default for new pane views. */
+  lastSort = $state<SortSpec | null>(null);
+
+  /** Restore the persisted last sort at startup: it becomes the default and both panes adopt it. */
+  restoreLastSort(raw: unknown) {
+    const s = parseSortSpec(raw);
+    this.lastSort = s;
+    lastSortInit = s;
+    if (s) for (const p of [0, 1] as PaneId[]) this.view(p).sort = { ...s };
+  }
 
   view(pane: PaneId): PaneViewState {
     return this.panes[pane] ?? (this.panes[pane] = initialPane());
@@ -87,6 +112,8 @@ class ViewStateStore {
     const v = this.view(pane);
     // Same key toggles direction (header behaviour); a new key starts asc.
     v.sort = v.sort.key === key ? { key, dir: v.sort.dir === 1 ? -1 : 1 } : { key, dir };
+    this.lastSort = { ...v.sort };
+    lastSortInit = { ...v.sort };
   }
 
   sort(pane: PaneId): SortSpec {

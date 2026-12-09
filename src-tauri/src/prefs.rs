@@ -73,6 +73,9 @@ pub struct Prefs {
     pub recent_watch_folders: Option<Vec<String>>,
     /// FER-598: how many days back a new item counts as recent (1, 3, 7, 14 or 30).
     pub recent_new_days: u32,
+    /// Last sort the user chose (key + direction); the default for new panes at the next start.
+    /// `None` (key absent) = Name ascending.
+    pub last_sort: Option<LastSort>,
     pub confirm_before_deleting: bool,
     pub verify_after_copy: bool,
     /// JSON key is `copyBufferKiB` (the frontend contract); camelCase alone
@@ -98,6 +101,13 @@ pub struct Prefs {
     /// "not confirmed" and is never executed.
     #[serde(default)]
     pub rar_exe_fingerprint: Option<RarExeFingerprint>,
+}
+
+/// The last chosen file-list sort. `key` is one of the frontend sort keys, `dir` is 1 or -1.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LastSort {
+    pub key: String,
+    pub dir: i8,
 }
 
 /// FER-511: `{ size, modified, sha256 }` of the confirmed `Rar.exe`, re-checked before every run.
@@ -222,6 +232,7 @@ impl Default for Prefs {
             recent_new_items: true,
             recent_watch_folders: None,
             recent_new_days: 7,
+            last_sort: None,
             confirm_before_deleting: true,
             verify_after_copy: false,
             copy_buffer_kib: 1024,
@@ -374,6 +385,15 @@ impl Prefs {
             // Same rules as the `recent_*` commands (own data folders are filtered there, where
             // the app paths are known): absolute, no device path, de-duplicated, capped.
             *folders = crate::recent_files::validate_watch_folders(folders, &[]);
+        }
+        if let Some(ls) = &self.last_sort {
+            let key_ok = matches!(
+                ls.key.as_str(),
+                "name" | "size" | "modified" | "extension" | "unsorted"
+            );
+            if !key_ok || !matches!(ls.dir, 1 | -1) {
+                self.last_sort = None;
+            }
         }
         if !matches!(self.copy_priority.as_str(), "normal" | "background") {
             self.copy_priority = "normal".into();
@@ -641,6 +661,7 @@ mod tests {
             recent_new_items: true,
             recent_watch_folders: None,
             recent_new_days: 7,
+            last_sort: None,
             confirm_before_deleting: false,
             verify_after_copy: true,
             copy_buffer_kib: 2048,
@@ -789,6 +810,7 @@ mod tests {
                 recent_new_items: true,
                 recent_watch_folders: None,
                 recent_new_days: 7,
+                last_sort: None,
                 confirm_before_deleting: false,
                 verify_after_copy: false,
                 copy_buffer_kib: 0,

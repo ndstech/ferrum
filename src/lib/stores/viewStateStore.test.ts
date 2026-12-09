@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { viewState } from './viewStateStore.svelte';
+import { viewState, parseSortSpec } from './viewStateStore.svelte';
 import { sortRows, compareRows, type SortSpec } from '../selection';
 import { toRow } from './paneStore.svelte';
 import type { FileEntry } from '../ipc/types';
@@ -118,5 +118,35 @@ describe('extension and unsorted sorting', () => {
     expect(sorted).toHaveLength(100_000);
     expect(out.length).toBe(50_000);
     expect(performance.now() - t0).toBeLessThan(2000);
+  });
+});
+
+describe('last chosen sort', () => {
+  it('parseSortSpec accepts valid specs and rejects junk', () => {
+    expect(parseSortSpec({ key: 'modified', dir: -1 })).toEqual({ key: 'modified', dir: -1 });
+    expect(parseSortSpec({ key: 'bogus', dir: 1 })).toBeNull();
+    expect(parseSortSpec({ key: 'name', dir: 0 })).toBeNull();
+    expect(parseSortSpec(null)).toBeNull();
+    expect(parseSortSpec('name')).toBeNull();
+  });
+
+  it('setSort records the last sort', () => {
+    viewState.restoreLastSort(null);
+    viewState.setSort(0, 'size', -1);
+    expect(viewState.lastSort).toEqual({ key: 'size', dir: -1 });
+  });
+
+  it('restoreLastSort applies to both panes and to panes created later', () => {
+    viewState.restoreLastSort({ key: 'modified', dir: -1 });
+    expect(viewState.sort(0)).toEqual({ key: 'modified', dir: -1 });
+    expect(viewState.sort(1)).toEqual({ key: 'modified', dir: -1 });
+    // an unknown pane id gets a fresh view that starts with the last sort
+    expect(viewState.view(7 as never).sort).toEqual({ key: 'modified', dir: -1 });
+  });
+
+  it('an invalid stored value leaves Name ascending as default', () => {
+    viewState.restoreLastSort({ key: 'nope', dir: 5 });
+    expect(viewState.lastSort).toBeNull();
+    expect(viewState.view(9 as never).sort).toEqual({ key: 'name', dir: 1 });
   });
 });

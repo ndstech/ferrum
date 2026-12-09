@@ -142,6 +142,8 @@ export interface Prefs extends Partial<FileOperationPrefs> {
   recentWatchFolders?: string[] | null;
   /** FER-598: age window for new items in days (1, 3, 7, 14, 30; absent = 7). */
   recentNewDays?: number;
+  /** Last chosen sort (key + direction); default for new panes (absent = Name ascending). */
+  lastSort?: { key: string; dir: number } | null;
   /** FER-477b: sync may skip reading files the indexer journal proves unchanged (absent = false). */
   syncJournalSkip?: boolean;
   /** FER-505: path to WinRAR Rar.exe (absent/null = feature disabled).
@@ -247,6 +249,7 @@ export function defaultPrefs(): Prefs {
     includeWindowsRecent: true,
     recentNewItems: true,
     recentWatchFolders: null,
+    lastSort: null,
     recentNewDays: 7,
     rarExePath: null,
     rarExeFingerprint: null,

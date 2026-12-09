@@ -265,4 +265,14 @@ describe('ColumnResizeHandle', () => {
     handle.dispatchEvent(pointerDownEvent);
     expect(pointerDownEvent.stopPropagation).toHaveBeenCalled();
   });
+
+  it('left-side handles are placed in the column gap, not over the header label', async () => {
+    const { readFileSync } = await import('node:fs');
+    const src = readFileSync('src/lib/components/ColumnResizeHandle.svelte', 'utf8');
+    const rule = /\.colResizer\.side-left\s*\{([^}]*)\}/.exec(src)?.[1] ?? '';
+    const left = /left:\s*(-?\d+)px/.exec(rule);
+    expect(left).not.toBeNull();
+    // 8px handle must end at or before the cell edge: left + 8 <= 0
+    expect(Number(left![1]) + 8).toBeLessThanOrEqual(0);
+  });
 });
