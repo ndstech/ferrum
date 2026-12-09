@@ -39,6 +39,7 @@ pub mod file_identity;
 pub mod file_tools;
 pub mod fs_service;
 pub mod hotlist;
+pub mod image_editor;
 pub mod indexer_client;
 pub mod ipc;
 pub mod media_meta;
@@ -170,6 +171,7 @@ pub fn run() {
             ipc::read_archive_member_preview,
             ipc::archive_cancel_request,
             ipc::read_image_preview,
+            ipc::open_in_image_editor,
             ipc::read_pdf_bytes,
             ipc::read_media_metadata,
             media_protocol::media_grant,

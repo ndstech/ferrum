@@ -980,7 +980,7 @@ pub fn enqueue_move(
 /// (no relative paths, device namespaces, ADS, control characters incl. NUL), no reserved device
 /// names, no local-machine UNC spelling, and for a cut the protected app folders. The entry must
 /// exist. The normalised spelling is returned.
-fn check_clipboard_source(path: &str, cut: bool) -> Result<String, FsError> {
+pub(crate) fn check_clipboard_source(path: &str, cut: bool) -> Result<String, FsError> {
     let normalised = crate::path_guard::check_str(path)?;
     if crate::path_guard::has_reserved_device_component(&normalised) {
         return Err(FsError::new(
@@ -2875,6 +2875,23 @@ pub async fn read_preview(
     spawn_blocking(move || crate::preview::read_preview(&path, max_bytes))
         .await
         .map_err(|e| FsError::new(crate::domain::ErrorCode::Io, e.to_string()))?
+}
+
+/// Image viewer "E": open the image in the user's Jepret (see `image_editor` for the safety
+/// contract). Validates on a blocking thread and returns as soon as the editor is started.
+#[tauri::command]
+pub async fn open_in_image_editor(path: String, app: AppHandle) -> Result<(), FsError> {
+    let dir = crate::profile::config_dir(&app).unwrap_or_else(std::env::temp_dir);
+    spawn_blocking(move || {
+        let configured = crate::prefs::load_from(&dir).image_editor_path;
+        crate::image_editor::open_in_editor(
+            &path,
+            configured.as_deref(),
+            &crate::image_editor::EditorEnv::from_process(),
+        )
+    })
+    .await
+    .map_err(|e| FsError::new(crate::domain::ErrorCode::Io, e.to_string()))?
 }
 
 /// FER-103: header-checked, bomb-guarded, downsampled image preview. Small

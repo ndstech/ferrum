@@ -13,6 +13,7 @@ import { resetModalDepth } from '../dialogKit';
 import { dialogs } from '../stores/dialogStore.svelte';
 import { previewStore } from '../stores/previewStore.svelte';
 import { ui } from '../uiState.svelte';
+import { toast } from '../stores/toastStore.svelte';
 
 const readImagePreview = vi.fn();
 vi.mock('../ipc/previewImage', async (importOriginal) => ({
@@ -24,6 +25,22 @@ vi.mock('../ipc/media', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   mediaRevoke: (scope: string) => mediaRevoke(scope),
 }));
+
+const openInImageEditor = vi.fn<(path: string) => Promise<void>>(async () => {});
+vi.mock('../ipc/imageEditor', () => ({
+  openInImageEditor: (p: string) => openInImageEditor(p),
+}));
+const openFileExternal = vi.fn<(path: string) => Promise<void>>(async () => {});
+vi.mock('../stores/shellStore.svelte', async (importOriginal) => {
+  const mod = await importOriginal<Record<string, unknown>>();
+  return {
+    ...mod,
+    shell: {
+      ...(mod.shell as object),
+      openFileExternal: (p: string) => openFileExternal(p),
+    },
+  };
+});
 
 const LIST = [
   { name: 'docs', path: 'C:\\d\\docs', isDir: true, size: 0, modifiedMs: 1 },
@@ -331,5 +348,71 @@ describe('closing and keyboard ownership', () => {
     expect(getAction('view.image')!.shortcut).toEqual({ key: 'F3' });
     expect(getAction('show.sortName')!.shortcut).toEqual({ key: 'F3', ctrlOrCmd: true });
     expect(runAction(getAction('view.image')!)).toBe(true); // no cursor: harmless
+  });
+});
+
+describe('Enter opens images in the viewer; E edits; O opens externally', () => {
+  beforeEach(() => {
+    openInImageEditor.mockReset();
+    openInImageEditor.mockResolvedValue(undefined);
+    openFileExternal.mockClear();
+    toast.show('', 0);
+  });
+
+  it('Enter on a local image opens the viewer instead of the OS app; Shift+Enter uses the OS app', async () => {
+    cursorPath = 'C:\\d\\a.png';
+    const { container } = render(App);
+    await settle();
+    registerFakePanes();
+    key(window, 'Enter');
+    await settle();
+    expect(viewerEl(container)).toBeTruthy();
+    expect(openFileExternal).not.toHaveBeenCalled();
+    imageViewer.reset();
+    await settle();
+    key(window, 'Enter', { shiftKey: true });
+    await settle();
+    expect(viewerEl(container)).toBeNull();
+    expect(openFileExternal).toHaveBeenCalledWith('C:\\d\\a.png');
+  });
+
+  it('Enter on an image inside an archive keeps the old OS open', async () => {
+    cursorPath = 'C:\\d\\x.zip\\m.png';
+    const { container } = render(App);
+    await settle();
+    registerFakePanes();
+    key(window, 'Enter');
+    await settle();
+    expect(viewerEl(container)).toBeNull();
+    expect(openFileExternal).toHaveBeenCalledWith('C:\\d\\x.zip\\m.png');
+  });
+
+  it('shows the key hints', async () => {
+    const { container } = await openOn('C:\\d\\a.png');
+    const hints = viewerEl(container).querySelector('[data-testid="viewer-hints"]')!.textContent;
+    expect(hints).toContain('E');
+    expect(hints).toContain('Esc');
+  });
+
+  it('E sends the current image to the editor; a failure becomes a toast', async () => {
+    const { container } = await openOn('C:\\d\\b.svg');
+    key(viewerEl(container), 'e');
+    await settle();
+    expect(openInImageEditor).toHaveBeenCalledWith('C:\\d\\b.svg');
+    openInImageEditor.mockRejectedValueOnce(new Error('Jepret not found. Set imageEditorPath'));
+    key(viewerEl(container), 'E');
+    await settle();
+    expect(toast.message).toContain('Jepret not found');
+    // Ctrl+E is not ours.
+    openInImageEditor.mockClear();
+    key(viewerEl(container), 'e', { ctrlKey: true });
+    expect(openInImageEditor).not.toHaveBeenCalled();
+  });
+
+  it('O opens the current image with the OS default app', async () => {
+    const { container } = await openOn('C:\\d\\c.JPG');
+    key(viewerEl(container), 'o');
+    await settle();
+    expect(openFileExternal).toHaveBeenCalledWith('C:\\d\\c.JPG');
   });
 });

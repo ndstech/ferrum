@@ -98,6 +98,11 @@ pub struct Prefs {
     /// "not confirmed" and is never executed.
     #[serde(default)]
     pub rar_exe_fingerprint: Option<RarExeFingerprint>,
+    /// Image viewer "E": absolute path of the `.exe` that edits the shown image (default: find
+    /// Jepret). Hand-edited in `config.json` only: `save_prefs` from the webview keeps the value
+    /// on disk, because it names a program Ferrum will start (see `image_editor`).
+    #[serde(default)]
+    pub image_editor_path: Option<String>,
 }
 
 /// FER-511: `{ size, modified, sha256 }` of the confirmed `Rar.exe`, re-checked before every run.
@@ -233,6 +238,7 @@ impl Default for Prefs {
             preserve_permissions: false,
             rar_exe_path: None,
             rar_exe_fingerprint: None,
+            image_editor_path: None,
         }
     }
 }
@@ -386,6 +392,10 @@ impl Prefs {
                 self.rar_exe_path = Some(trimmed.to_string());
             }
         }
+        if let Some(path) = &self.image_editor_path {
+            let trimmed = path.trim();
+            self.image_editor_path = (!trimmed.is_empty()).then(|| trimmed.to_string());
+        }
         // FER-511: a fingerprint only means something next to its path, and a malformed one
         // is dropped (the path then counts as not confirmed).
         if self.rar_exe_path.is_none()
@@ -491,6 +501,7 @@ pub fn save_from_webview(dir: &Path, incoming: &Prefs) -> Result<Prefs, FsError>
     let mut p = incoming.clone();
     p.rar_exe_path = disk.rar_exe_path;
     p.rar_exe_fingerprint = disk.rar_exe_fingerprint;
+    p.image_editor_path = disk.image_editor_path;
     save_to(dir, &p)?;
     Ok(p)
 }
@@ -652,6 +663,7 @@ mod tests {
             preserve_permissions: true,
             rar_exe_path: None,
             rar_exe_fingerprint: None,
+            image_editor_path: None,
         };
         save_to(&dir, &p).unwrap();
         assert_eq!(load_from(&dir), p);
@@ -800,6 +812,7 @@ mod tests {
                 preserve_permissions: false,
                 rar_exe_path: None,
                 rar_exe_fingerprint: None,
+                image_editor_path: None,
             },
         )
         .unwrap();
@@ -1218,6 +1231,23 @@ mod tests {
         assert_eq!(loaded.rar_exe_path, Some(confirmed_path));
         assert_eq!(loaded.rar_exe_fingerprint, Some(fp(1)));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn save_from_webview_never_changes_the_image_editor_path() {
+        let dir = temp("imgeditor");
+        let mut disk = load_from(&dir);
+        disk.image_editor_path = Some(r"C:\Tools\ed.exe".into());
+        save_to(&dir, &disk).unwrap();
+        let incoming = Prefs {
+            image_editor_path: Some(r"C:\evil\x.exe".into()),
+            ..Prefs::default()
+        };
+        save_from_webview(&dir, &incoming).unwrap();
+        assert_eq!(
+            load_from(&dir).image_editor_path,
+            Some(r"C:\Tools\ed.exe".to_string())
+        );
     }
 
     #[test]

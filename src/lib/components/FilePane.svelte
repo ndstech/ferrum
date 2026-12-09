@@ -31,6 +31,7 @@
   import { handleShellError } from '../ipc/shellOpen';
   import { archiveMemberOf, openArchiveMemberAt } from '../stores/openArchiveMember';
   import { toast } from '../stores/toastStore.svelte';
+  import { canViewInApp, imageViewer } from '../stores/imageViewerStore.svelte';
   import { formatSize, parentOf } from '../format';
   import { homeDir } from '@tauri-apps/api/path';
   import { registerPane } from '../stores/panesRegistry.svelte';
@@ -590,6 +591,21 @@
           onError: (message) =>
             dialogs.open({ kind: 'error', title: 'Open from archive', message }),
         });
+        return;
+      }
+      // Images on a local disk open in the built-in viewer, with this pane's images as the list
+      // (not in the read-only Recent view, which keeps the OS open and its receipt).
+      const name = path.split(/[\\/]/).pop() ?? path;
+      if (!recentActive && canViewInApp(name, path)) {
+        imageViewer.show(
+          paneId,
+          visible.map((r) => ({
+            name: r.entry.name,
+            path: r.entry.path,
+            isDir: r.entry.isDir && !r.entry.isSymlink,
+          })),
+          path,
+        );
         return;
       }
       await shellOpen(path, activity.recordingActive);

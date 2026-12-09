@@ -66,7 +66,7 @@ import { shell } from './stores/shellStore.svelte';
 import { isArchiveFile } from './stores/archiveFetcher';
 import { comments } from './stores/commentStore.svelte';
 import { codecs } from './stores/codecsStore.svelte';
-import { imageViewer, isViewableImage } from './stores/imageViewerStore.svelte';
+import { canViewInApp, imageViewer, isViewableImage } from './stores/imageViewerStore.svelte';
 import { viewPresets } from './stores/viewPresetsStore.svelte';
 import { columns } from './stores/columnsStore.svelte';
 import { separateTree } from './stores/separateTreeStore.svelte';
@@ -306,7 +306,21 @@ export const actions: Action[] = [
       // the OS association, and the shell store records the Activity receipt
       // once the OS accepted (FER-249).
       if (cursor.isDir || isArchiveFile(cursor.name)) pane.openCursorEntry?.();
-      else void shell.openFileExternal(cursor.path);
+      else if (!pane.readOnlyView && canViewInApp(cursor.name, cursor.path)) {
+        // An image on a local disk opens in the built-in viewer (Shift+Enter: OS default app).
+        imageViewer.show(ui.activePane, pane.visibleEntries?.() ?? [cursor], cursor.path);
+      } else void shell.openFileExternal(cursor.path);
+    },
+  },
+  {
+    id: 'file.openExternal',
+    label: 'Open with associated application (skip image viewer)',
+    group: 'File',
+    shortcut: { key: 'Enter', shift: true },
+    available: () => activePane()?.cursorEntry()?.isDir === false,
+    run: () => {
+      const cursor = activePane()?.cursorEntry();
+      if (cursor && !cursor.isDir) void shell.openFileExternal(cursor.path);
     },
   },
   // ── F2-25: Associate With opens the OS picker; the USER decides there —
