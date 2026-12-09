@@ -18,9 +18,22 @@
 //!   metacharacters in a file name stay one argument. The path is absolute, so it can never be
 //!   read as an option. The child is detached and is not waited for; the spawn runs on a blocking
 //!   thread so the UI never waits for it.
+//! - Trust (FER-511 / FER-513 / FER-514 pattern). Finding a file named `jepret.exe` proves nothing: a
+//!   compromised webview could plant one through copy/rename, or a writable `PATH` folder could
+//!   hold one. So every resolved program (also a configured one) must (1) sit in a location no
+//!   other account can change (`check_trusted_location`, the ACL rule used for `wt.exe`, agent CLIs
+//!   and `Rar.exe`), and (2) match the fingerprint (`size`, `modified`, `sha256`) stored in
+//!   `config.json` together with its full path. The first time a path (or after its file changed)
+//!   a NATIVE confirmation naming the full path is shown (owned by the Ferrum window, which the
+//!   webview can neither draw nor answer; Cancel is the default button); only on Yes the new
+//!   fingerprint is stored, and only by the backend (`save_prefs` keeps the disk value). The file
+//!   is opened once with a share mode that denies write/delete, hashed through that handle, and the
+//!   handle stays open until the process is spawned, so the file cannot change in between.
 //! - Relative `PATH` entries (which would mean the current directory) are ignored.
 
+use crate::archive_rar_tool::RarValidationError;
 use crate::domain::{ErrorCode, FsError};
+use crate::prefs::{ImageEditorTrust, RarExeFingerprint};
 use std::path::{Path, PathBuf};
 
 /// Image extensions the viewer can show (kept in step with `isViewableImage` in the frontend).
@@ -158,6 +171,47 @@ pub fn resolve_editor(configured: Option<&str>, env: &EditorEnv) -> Result<PathB
         })
 }
 
+/// What to do with a resolved editor given the stored trust and the file's current identity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TrustDecision {
+    /// Same path, same fingerprint: run without asking.
+    Run,
+    /// Never confirmed, other path, or the file changed: ask the user natively first.
+    Confirm,
+}
+
+/// Pure decision: runs only when the stored trust names this very path and fingerprint.
+pub fn decide(
+    stored: Option<&ImageEditorTrust>,
+    editor: &Path,
+    actual: &RarExeFingerprint,
+) -> TrustDecision {
+    match stored {
+        Some(t)
+            if t.path.eq_ignore_ascii_case(&editor.to_string_lossy())
+                && &t.fingerprint == actual =>
+        {
+            TrustDecision::Run
+        }
+        _ => TrustDecision::Confirm,
+    }
+}
+
+/// Text of the native confirmation: the full path and what Ferrum will do with it.
+pub fn confirm_text(editor: &Path) -> String {
+    format!(
+        "Ferrum akan MENJALANKAN program berikut untuk mengedit gambar:\n\n{}\n\nJalankan dan percayai program ini? (Ferrum memverifikasi file ini lagi sebelum setiap eksekusi.)",
+        editor.display()
+    )
+}
+
+fn trust_err(e: RarValidationError) -> FsError {
+    err(
+        ErrorCode::PermissionDenied,
+        format!("Image editor refused: {e}"),
+    )
+}
+
 /// Start `editor --editor <file>` detached. Exactly two arguments, no shell.
 fn spawn_editor(editor: &Path, file: &str) -> Result<(), FsError> {
     let child = std::process::Command::new(editor)
@@ -177,15 +231,41 @@ fn spawn_editor(editor: &Path, file: &str) -> Result<(), FsError> {
     Ok(())
 }
 
-/// Validate, resolve and start. Blocking (file system checks + spawn): call from a blocking thread.
+/// Validate, resolve, verify trust and start. Blocking (file system checks, hashing, the native
+/// dialog, spawn): call from a blocking thread. `confirm` shows the native confirmation (`Ok(false)`
+/// = the user said No; `Err` = another dialog is open) and is called only when [`decide`] says so.
 pub fn open_in_editor(
     path: &str,
     configured: Option<&str>,
     env: &EditorEnv,
+    config_dir: &Path,
+    confirm: impl FnOnce(&str) -> Result<bool, FsError>,
 ) -> Result<(), FsError> {
     let file = check_image_source(path)?;
     let editor = resolve_editor(configured, env)?;
-    spawn_editor(&editor, &file)
+    crate::archive_rar_tool::check_trusted_location(&editor).map_err(trust_err)?;
+    // Locked handle: the hash is of the file that will run, and it cannot change before the spawn.
+    let held = crate::archive_rar_tool::open_locked(&editor).map_err(trust_err)?;
+    let actual = crate::archive_rar_tool::fingerprint_file(&held, &editor).map_err(trust_err)?;
+    let stored = crate::prefs::load_from(config_dir).image_editor_trust;
+    if decide(stored.as_ref(), &editor, &actual) == TrustDecision::Confirm {
+        if !confirm(&confirm_text(&editor))? {
+            return Err(err(
+                ErrorCode::Cancelled,
+                "Image editor was not confirmed, nothing was started",
+            ));
+        }
+        crate::prefs::set_image_editor_trust(
+            config_dir,
+            ImageEditorTrust {
+                path: editor.to_string_lossy().into_owned(),
+                fingerprint: actual,
+            },
+        )?;
+    }
+    let result = spawn_editor(&editor, &file);
+    drop(held);
+    result
 }
 
 #[cfg(test)]
@@ -293,5 +373,131 @@ mod tests {
             ..Default::default()
         };
         assert!(env.candidates().is_empty());
+    }
+
+    fn fp(n: u64, hash: char) -> RarExeFingerprint {
+        RarExeFingerprint {
+            size: n,
+            modified: 1,
+            sha256: hash.to_string().repeat(64),
+        }
+    }
+
+    #[test]
+    fn decision_requires_same_path_and_fingerprint() {
+        let t = ImageEditorTrust {
+            path: r"C:\Apps\Jepret\jepret.exe".into(),
+            fingerprint: fp(10, 'a'),
+        };
+        let p = Path::new(r"C:\Apps\Jepret\jepret.exe");
+        assert_eq!(decide(Some(&t), p, &fp(10, 'a')), TrustDecision::Run);
+        assert_eq!(
+            decide(
+                Some(&t),
+                Path::new(r"c:\apps\jepret\JEPRET.exe"),
+                &fp(10, 'a')
+            ),
+            TrustDecision::Run
+        );
+        assert_eq!(decide(Some(&t), p, &fp(10, 'b')), TrustDecision::Confirm);
+        assert_eq!(decide(Some(&t), p, &fp(11, 'a')), TrustDecision::Confirm);
+        assert_eq!(
+            decide(Some(&t), Path::new(r"C:\Other\jepret.exe"), &fp(10, 'a')),
+            TrustDecision::Confirm
+        );
+        assert_eq!(decide(None, p, &fp(10, 'a')), TrustDecision::Confirm);
+    }
+
+    #[test]
+    fn first_run_asks_and_a_no_starts_nothing_and_stores_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = tempfile::tempdir().unwrap();
+        let img = d.path().join("a.png");
+        touch(&img);
+        let exe = d.path().join("ed.exe");
+        touch(&exe);
+        let mut asked = None;
+        let r = open_in_editor(
+            img.to_str().unwrap(),
+            exe.to_str(),
+            &EditorEnv::default(),
+            cfg.path(),
+            |text| {
+                asked = Some(text.to_string());
+                Ok(false)
+            },
+        );
+        assert_eq!(r.unwrap_err().code, ErrorCode::Cancelled);
+        assert!(asked.unwrap().contains(exe.to_str().unwrap()));
+        assert!(
+            crate::prefs::load_from(cfg.path())
+                .image_editor_trust
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_busy_dialog_is_an_error_and_stores_nothing() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = tempfile::tempdir().unwrap();
+        let img = d.path().join("a.png");
+        touch(&img);
+        let exe = d.path().join("ed.exe");
+        touch(&exe);
+        let r = open_in_editor(
+            img.to_str().unwrap(),
+            exe.to_str(),
+            &EditorEnv::default(),
+            cfg.path(),
+            |_| Err(err(ErrorCode::Busy, "busy")),
+        );
+        assert_eq!(r.unwrap_err().code, ErrorCode::Busy);
+        assert!(
+            crate::prefs::load_from(cfg.path())
+                .image_editor_trust
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_yes_stores_the_fingerprint_then_runs_without_asking_until_the_file_changes() {
+        let d = tempfile::tempdir().unwrap();
+        let cfg = tempfile::tempdir().unwrap();
+        let img = d.path().join("a.png");
+        touch(&img);
+        // A real tiny program so the spawn succeeds: copy the test harness itself.
+        let exe = d.path().join("ed.exe");
+        std::fs::copy(std::env::current_exe().unwrap(), &exe).unwrap();
+        let run = |asked: &mut u32| {
+            open_in_editor(
+                img.to_str().unwrap(),
+                exe.to_str(),
+                &EditorEnv::default(),
+                cfg.path(),
+                |_| {
+                    *asked += 1;
+                    Ok(true)
+                },
+            )
+        };
+        let mut asked = 0;
+        run(&mut asked).unwrap();
+        assert_eq!(asked, 1);
+        let stored = crate::prefs::load_from(cfg.path())
+            .image_editor_trust
+            .unwrap();
+        assert_eq!(stored.path, exe.to_string_lossy());
+        run(&mut asked).unwrap();
+        assert_eq!(asked, 1, "unchanged file must not ask again");
+        // The file changes: ask again.
+        use std::io::Write;
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&exe)
+            .unwrap()
+            .write_all(b"tamper")
+            .unwrap();
+        run(&mut asked).unwrap();
+        assert_eq!(asked, 2);
     }
 }

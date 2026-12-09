@@ -2880,14 +2880,23 @@ pub async fn read_preview(
 /// Image viewer "E": open the image in the user's Jepret (see `image_editor` for the safety
 /// contract). Validates on a blocking thread and returns as soon as the editor is started.
 #[tauri::command]
-pub async fn open_in_image_editor(path: String, app: AppHandle) -> Result<(), FsError> {
+pub async fn open_in_image_editor(
+    path: String,
+    app: AppHandle,
+    window: tauri::Window,
+) -> Result<(), FsError> {
     let dir = crate::profile::config_dir(&app).unwrap_or_else(std::env::temp_dir);
+    let owner = rar_owner_hwnd(&window);
     spawn_blocking(move || {
         let configured = crate::prefs::load_from(&dir).image_editor_path;
         crate::image_editor::open_in_editor(
             &path,
             configured.as_deref(),
             &crate::image_editor::EditorEnv::from_process(),
+            &dir,
+            |text| {
+                crate::native_dialog::confirm_or_busy(owner, "Konfirmasi menjalankan program", text)
+            },
         )
     })
     .await

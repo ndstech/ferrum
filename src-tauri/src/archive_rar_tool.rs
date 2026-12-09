@@ -339,7 +339,7 @@ fn check_rar_exe_file(path: &Path) -> Result<(), RarValidationError> {
 
 /// FER-514: the exe and its folder chain must not be changeable by another account (same rule as
 /// agent CLIs, FER-490). Windows only; elsewhere there is nothing to check (Windows-only scope).
-fn check_trusted_location(path: &Path) -> Result<(), RarValidationError> {
+pub(crate) fn check_trusted_location(path: &Path) -> Result<(), RarValidationError> {
     // Unit tests run in %TEMP%, whose ACL depends on the machine (CI vs a developer PC with
     // several accounts). They skip this rule unless a test opts in (`tests::real_trust_check`).
     #[cfg(test)]
@@ -361,7 +361,7 @@ fn check_trusted_location(path: &Path) -> Result<(), RarValidationError> {
 /// FER-514: open the exe ONCE for reading with a share mode that lets others read but not write,
 /// rename or delete it (`FILE_SHARE_READ`), without following a reparse point. The returned handle
 /// is what gets hashed, and the caller keeps it alive until the process is spawned.
-fn open_locked(path: &Path) -> Result<File, RarValidationError> {
+pub(crate) fn open_locked(path: &Path) -> Result<File, RarValidationError> {
     let mut options = OpenOptions::new();
     options.read(true);
     #[cfg(windows)]
@@ -399,7 +399,10 @@ fn open_locked(path: &Path) -> Result<File, RarValidationError> {
 
 /// Fingerprint computed through an already open (locked) handle: size and mtime come from the
 /// handle, the hash is read from it, and never more than [`MAX_RAR_EXE_BYTES`] + 1 bytes.
-fn fingerprint_file(file: &File, path: &Path) -> Result<RarExeFingerprint, RarValidationError> {
+pub(crate) fn fingerprint_file(
+    file: &File,
+    path: &Path,
+) -> Result<RarExeFingerprint, RarValidationError> {
     use std::io::Read;
     let meta = file.metadata()?;
     if !meta.is_file() {

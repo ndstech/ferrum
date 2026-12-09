@@ -103,6 +103,18 @@ pub struct Prefs {
     /// on disk, because it names a program Ferrum will start (see `image_editor`).
     #[serde(default)]
     pub image_editor_path: Option<String>,
+    /// Image viewer "E": the editor exe the user confirmed natively, with its fingerprint. Written
+    /// only by the backend after that confirmation; `save_from_webview` keeps the disk value.
+    #[serde(default)]
+    pub image_editor_trust: Option<ImageEditorTrust>,
+}
+
+/// The editor program the user confirmed: full path plus the identity of the file at that time.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImageEditorTrust {
+    pub path: String,
+    pub fingerprint: RarExeFingerprint,
 }
 
 /// FER-511: `{ size, modified, sha256 }` of the confirmed `Rar.exe`, re-checked before every run.
@@ -239,6 +251,7 @@ impl Default for Prefs {
             rar_exe_path: None,
             rar_exe_fingerprint: None,
             image_editor_path: None,
+            image_editor_trust: None,
         }
     }
 }
@@ -396,6 +409,13 @@ impl Prefs {
             let trimmed = path.trim();
             self.image_editor_path = (!trimmed.is_empty()).then(|| trimmed.to_string());
         }
+        if self
+            .image_editor_trust
+            .as_ref()
+            .is_some_and(|t| t.path.trim().is_empty() || !t.fingerprint.is_well_formed())
+        {
+            self.image_editor_trust = None;
+        }
         // FER-511: a fingerprint only means something next to its path, and a malformed one
         // is dropped (the path then counts as not confirmed).
         if self.rar_exe_path.is_none()
@@ -502,8 +522,17 @@ pub fn save_from_webview(dir: &Path, incoming: &Prefs) -> Result<Prefs, FsError>
     p.rar_exe_path = disk.rar_exe_path;
     p.rar_exe_fingerprint = disk.rar_exe_fingerprint;
     p.image_editor_path = disk.image_editor_path;
+    p.image_editor_trust = disk.image_editor_trust;
     save_to(dir, &p)?;
     Ok(p)
+}
+
+/// Store the image editor the user confirmed (backend only, after the native confirmation).
+pub fn set_image_editor_trust(dir: &Path, trust: ImageEditorTrust) -> Result<(), FsError> {
+    let _guard = write_lock();
+    let mut p = load_from(dir);
+    p.image_editor_trust = Some(trust);
+    save_to(dir, &p)
 }
 
 /// FER-511: store a Rar.exe path together with its confirmed fingerprint (or clear both).
@@ -664,6 +693,7 @@ mod tests {
             rar_exe_path: None,
             rar_exe_fingerprint: None,
             image_editor_path: None,
+            image_editor_trust: None,
         };
         save_to(&dir, &p).unwrap();
         assert_eq!(load_from(&dir), p);
@@ -813,6 +843,7 @@ mod tests {
                 rar_exe_path: None,
                 rar_exe_fingerprint: None,
                 image_editor_path: None,
+                image_editor_trust: None,
             },
         )
         .unwrap();
@@ -1243,7 +1274,21 @@ mod tests {
             image_editor_path: Some(r"C:\evil\x.exe".into()),
             ..Prefs::default()
         };
+        let trust = ImageEditorTrust {
+            path: r"C:\Tools\ed.exe".into(),
+            fingerprint: RarExeFingerprint {
+                size: 1,
+                modified: 2,
+                sha256: "a".repeat(64),
+            },
+        };
+        set_image_editor_trust(&dir, trust.clone()).unwrap();
+        let incoming = Prefs {
+            image_editor_trust: None,
+            ..incoming
+        };
         save_from_webview(&dir, &incoming).unwrap();
+        assert_eq!(load_from(&dir).image_editor_trust, Some(trust));
         assert_eq!(
             load_from(&dir).image_editor_path,
             Some(r"C:\Tools\ed.exe".to_string())
