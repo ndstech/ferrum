@@ -5,11 +5,25 @@
  */
 import { getPane, type PaneEntryInfo } from './panesRegistry.svelte';
 import type { PaneId } from '../uiState.svelte';
+import { isArchiveFile } from './archiveFetcher';
 
 const VIEWABLE = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?|svg)$/i;
 
 export function isViewableImage(name: string): boolean {
   return VIEWABLE.test(name);
+}
+
+/**
+ * True when Enter / double-click on this entry may open the built-in viewer: a viewable image on a
+ * real local disk path (drive or UNC), not a URI-style virtual location and not inside an archive.
+ */
+export function canViewInApp(name: string, path: string): boolean {
+  if (!isViewableImage(name)) return false;
+  if (!/^(?:[A-Za-z]:[\\/]|\\\\[^?.])/.test(path)) return false;
+  return !path
+    .split(/[\\/]/)
+    .slice(0, -1)
+    .some((seg) => isArchiveFile(seg));
 }
 
 class ImageViewerStore {

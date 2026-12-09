@@ -13,6 +13,9 @@
   import { readImagePreview, imagePreviewSrc, type ImagePreview } from '../ipc/previewImage';
   import { SVG_EXT } from '../ipc/svgThumbs';
   import { zoomStep } from '../imageZoom';
+  import { openInImageEditor } from '../ipc/imageEditor';
+  import { shell } from '../stores/shellStore.svelte';
+  import { toast } from '../stores/toastStore.svelte';
 
   const path = $derived(imageViewer.isOpen ? imageViewer.path : undefined);
   const name = $derived(path ? (path.split(/[\\/]/).pop() ?? path) : '');
@@ -109,6 +112,21 @@
     natH = img.naturalHeight;
   }
 
+  /** E: hand the shown file to the user's image editor (Jepret). Never blocks; errors become a toast. */
+  function editCurrent() {
+    const p = path;
+    if (!p) return;
+    openInImageEditor(p).catch((e: unknown) => {
+      toast.show(e instanceof Error ? e.message : String(e), 6000);
+    });
+  }
+
+  /** O: the OS default app for the shown file. */
+  function openExternally() {
+    const p = path;
+    if (p) void shell.openFileExternal(p);
+  }
+
   function onKeydown(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
     const handled = (fn: () => void) => {
@@ -138,6 +156,12 @@
         return handled(() => void applyZoom(null));
       case '1':
         return handled(() => void applyZoom(100));
+      case 'e':
+      case 'E':
+        return handled(editCurrent);
+      case 'o':
+      case 'O':
+        return handled(openExternally);
       case 'F3':
         return handled(() => imageViewer.close());
     }
@@ -237,6 +261,12 @@
         <img class="image" {src} alt="Image {name}" style={boxStyle} {onload} draggable="false" />
       {/if}
     </div>
+    <div class="hints" data-testid="viewer-hints">
+      <span><kbd>←</kbd> <kbd>→</kbd> previous / next</span>
+      <span><kbd>E</kbd> edit in Jepret</span>
+      <span><kbd>O</kbd> open with default app</span>
+      <span><kbd>Esc</kbd> close</span>
+    </div>
   </div>
 {/if}
 
@@ -326,5 +356,21 @@
   }
   .error {
     color: var(--red);
+  }
+  .hints {
+    flex: none;
+    display: flex;
+    gap: 16px;
+    padding: 4px 10px;
+    border-top: 1px solid var(--line);
+    color: var(--text3);
+    font-size: calc(11.5px + var(--uiStep, 0px));
+  }
+  kbd {
+    font-family: 'Geist Mono', monospace;
+    padding: 0 4px;
+    border: 1px solid var(--line2);
+    border-radius: var(--r);
+    color: var(--text2);
   }
 </style>
