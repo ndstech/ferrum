@@ -134,7 +134,11 @@
         aria-selected={selected.has(r.entry.path)}
         data-path={r.entry.path}
         draggable={filesDraggable}
-        onclick={(e) => onrowclick?.(r, e)}
+        onclick={(e) => {
+          // Keep the keyboard on the list, wherever the focus was before this click.
+          root?.closest<HTMLElement>('[data-pane-list]')?.focus({ preventScroll: true });
+          onrowclick?.(r, e);
+        }}
         ondblclick={() => onrowactivate?.(r)}
       >
         <span class="thumbBox">
