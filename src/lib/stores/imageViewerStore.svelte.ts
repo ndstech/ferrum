@@ -32,6 +32,8 @@ class ImageViewerStore {
   /** Image paths in listing order. */
   paths = $state<string[]>([]);
   index = $state(0);
+  /** File sizes in bytes by path, from the pane listing (for the info bar). */
+  sizes = $state<Record<string, number>>({});
 
   get path(): string | undefined {
     return this.paths[this.index];
@@ -40,15 +42,19 @@ class ImageViewerStore {
   /** Open on `path`; `entries` is the pane's visible listing (non-images are skipped). */
   show(
     pane: PaneId,
-    entries: readonly Pick<PaneEntryInfo, 'name' | 'path' | 'isDir'>[],
+    entries: readonly (Pick<PaneEntryInfo, 'name' | 'path' | 'isDir'> & { size?: number })[],
     path: string,
   ) {
-    const paths = entries.filter((e) => !e.isDir && isViewableImage(e.name)).map((e) => e.path);
+    const images = entries.filter((e) => !e.isDir && isViewableImage(e.name));
+    const paths = images.map((e) => e.path);
+    const sizes: Record<string, number> = {};
+    for (const e of images) if (typeof e.size === 'number') sizes[e.path] = e.size;
     const at = paths.indexOf(path);
     if (at < 0) return;
     this.pane = pane;
     this.paths = paths;
     this.index = at;
+    this.sizes = sizes;
     this.isOpen = true;
   }
 
@@ -71,6 +77,7 @@ class ImageViewerStore {
     const last = this.path;
     this.isOpen = false;
     this.paths = [];
+    this.sizes = {};
     this.index = 0;
     const pane = getPane(this.pane);
     if (last !== undefined) pane?.setCursor?.(last);
@@ -81,6 +88,7 @@ class ImageViewerStore {
   reset() {
     this.isOpen = false;
     this.paths = [];
+    this.sizes = {};
     this.index = 0;
   }
 }
