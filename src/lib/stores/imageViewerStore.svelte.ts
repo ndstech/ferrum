@@ -18,7 +18,14 @@ export function isViewableImage(name: string): boolean {
  * real local disk path (drive or UNC), not a URI-style virtual location and not inside an archive.
  */
 export function canViewInApp(name: string, path: string): boolean {
-  if (!isViewableImage(name)) return false;
+  return isViewableImage(name) && isPlainLocalPath(path);
+}
+
+/**
+ * True for a real local disk path (drive or UNC): not URI-style/virtual, not a device path and not
+ * inside an archive. Shared by every in-app opener (image viewer, audio player).
+ */
+export function isPlainLocalPath(path: string): boolean {
   if (!/^(?:[A-Za-z]:[\\/]|\\\\[^?.])/.test(path)) return false;
   return !path
     .split(/[\\/]/)

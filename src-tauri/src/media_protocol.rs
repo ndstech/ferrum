@@ -59,10 +59,11 @@ pub fn served_mime(path: &Path) -> Option<&'static str> {
         "ogv" => "video/ogg",
         "mp3" => "audio/mpeg",
         "wav" => "audio/wav",
-        "ogg" => "audio/ogg",
+        "ogg" | "oga" | "opus" => "audio/ogg",
         "flac" => "audio/flac",
         "m4a" => "audio/mp4",
         "aac" => "audio/aac",
+        "weba" => "audio/webm",
         _ => return None,
     })
 }
@@ -607,6 +608,28 @@ mod tests {
         assert_eq!(r.headers()["x-content-type-options"], "nosniff");
         assert_eq!(r.headers()["cache-control"], "no-store");
         assert!(!r.headers().contains_key("access-control-allow-origin"));
+    }
+
+    #[test]
+    fn audio_player_extensions_are_served_with_audio_mime() {
+        for (name, mime) in [
+            ("a.mp3", "audio/mpeg"),
+            ("a.m4a", "audio/mp4"),
+            ("a.aac", "audio/aac"),
+            ("a.wav", "audio/wav"),
+            ("a.ogg", "audio/ogg"),
+            ("a.oga", "audio/ogg"),
+            ("a.opus", "audio/ogg"),
+            ("a.flac", "audio/flac"),
+            ("a.weba", "audio/webm"),
+            ("A.OPUS", "audio/ogg"),
+        ] {
+            assert_eq!(served_mime(Path::new(name)), Some(mime), "{name}");
+        }
+        // Not decodable by the webview: never served (the player falls back to the OS app).
+        for name in ["a.wma", "a.ape", "a.mka", "a.mid"] {
+            assert_eq!(served_mime(Path::new(name)), None, "{name}");
+        }
     }
 
     #[test]

@@ -32,6 +32,8 @@
   import { archiveMemberOf, openArchiveMemberAt } from '../stores/openArchiveMember';
   import { toast } from '../stores/toastStore.svelte';
   import { canViewInApp, imageViewer } from '../stores/imageViewerStore.svelte';
+  import { canPlayInApp } from '../audioPlayer';
+  import { audioPlayer } from '../stores/audioPlayerStore.svelte';
   import { formatSize, parentOf } from '../format';
   import { homeDir } from '@tauri-apps/api/path';
   import { registerPane } from '../stores/panesRegistry.svelte';
@@ -598,6 +600,19 @@
       const name = path.split(/[\\/]/).pop() ?? path;
       if (!recentActive && canViewInApp(name, path)) {
         imageViewer.show(
+          paneId,
+          visible.map((r) => ({
+            name: r.entry.name,
+            path: r.entry.path,
+            isDir: r.entry.isDir && !r.entry.isSymlink,
+          })),
+          path,
+        );
+        return;
+      }
+      // Audio plays in the docked player bar (same local-path gate; Shift+Enter = OS app).
+      if (!recentActive && canPlayInApp(name, path)) {
+        audioPlayer.play(
           paneId,
           visible.map((r) => ({
             name: r.entry.name,

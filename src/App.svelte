@@ -43,6 +43,7 @@
   import SearchPanel from './lib/components/SearchPanel.svelte';
   import QuickView from './lib/components/QuickView.svelte';
   import ImageViewer from './lib/components/ImageViewer.svelte';
+  import AudioPlayerBar from './lib/components/AudioPlayerBar.svelte';
   import ComparePanel from './lib/components/ComparePanel.svelte';
   import SyncPanel from './lib/components/SyncPanel.svelte';
   import MultiRenameDialog from './lib/components/MultiRenameDialog.svelte';
@@ -213,6 +214,7 @@
         />
       {/if}
     </div>
+    <AudioPlayerBar />
     <Keybar />
     <OpsPanel />
     <Dialogs />

@@ -67,6 +67,8 @@ import { isArchiveFile } from './stores/archiveFetcher';
 import { comments } from './stores/commentStore.svelte';
 import { codecs } from './stores/codecsStore.svelte';
 import { canViewInApp, imageViewer, isViewableImage } from './stores/imageViewerStore.svelte';
+import { canPlayInApp } from './audioPlayer';
+import { audioPlayer } from './stores/audioPlayerStore.svelte';
 import { viewPresets } from './stores/viewPresetsStore.svelte';
 import { columns } from './stores/columnsStore.svelte';
 import { separateTree } from './stores/separateTreeStore.svelte';
@@ -309,12 +311,15 @@ export const actions: Action[] = [
       else if (!pane.readOnlyView && canViewInApp(cursor.name, cursor.path)) {
         // An image on a local disk opens in the built-in viewer (Shift+Enter: OS default app).
         imageViewer.show(ui.activePane, pane.visibleEntries?.() ?? [cursor], cursor.path);
+      } else if (!pane.readOnlyView && canPlayInApp(cursor.name, cursor.path)) {
+        // Audio on a local disk plays in the docked player bar (Shift+Enter: OS default app).
+        audioPlayer.play(ui.activePane, pane.visibleEntries?.() ?? [cursor], cursor.path);
       } else void shell.openFileExternal(cursor.path);
     },
   },
   {
     id: 'file.openExternal',
-    label: 'Open with associated application (skip image viewer)',
+    label: 'Open with associated application (skip image viewer / audio player)',
     group: 'File',
     shortcut: { key: 'Enter', shift: true },
     available: () => activePane()?.cursorEntry()?.isDir === false,
@@ -1445,6 +1450,94 @@ export const actions: Action[] = [
         getAction('show.quickView')?.run?.();
       }
     },
+  },
+  // ── Audio player (docked bar). Space stays "mark item" in the panes, so playback keys are
+  // chords that no pane handler consumes; with the bar focused, plain Space/arrows work too.
+  {
+    id: 'player.toggle',
+    label: 'Audio: Play / Pause',
+    group: 'Player',
+    shortcut: { key: 'p', ctrlOrCmd: true, shift: true },
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.toggle(),
+  },
+  {
+    id: 'player.next',
+    label: 'Audio: Next track',
+    group: 'Player',
+    shortcut: { key: 'ArrowRight', ctrlOrCmd: true, shift: true },
+    available: () => audioPlayer.active && audioPlayer.hasNext,
+    run: () => audioPlayer.next(),
+  },
+  {
+    id: 'player.previous',
+    label: 'Audio: Previous track (restart after 3 s)',
+    group: 'Player',
+    shortcut: { key: 'ArrowLeft', ctrlOrCmd: true, shift: true },
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.previous(),
+  },
+  {
+    id: 'player.seekForward',
+    label: 'Audio: Seek forward 5 s',
+    group: 'Player',
+    shortcut: { key: 'ArrowRight', alt: true, shift: true },
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.seekBy(5),
+  },
+  {
+    id: 'player.seekBack',
+    label: 'Audio: Seek back 5 s',
+    group: 'Player',
+    shortcut: { key: 'ArrowLeft', alt: true, shift: true },
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.seekBy(-5),
+  },
+  {
+    id: 'player.volumeUp',
+    label: 'Audio: Volume up',
+    group: 'Player',
+    shortcut: { key: 'ArrowUp', alt: true, shift: true },
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.volumeBy(0.05),
+  },
+  {
+    id: 'player.volumeDown',
+    label: 'Audio: Volume down',
+    group: 'Player',
+    shortcut: { key: 'ArrowDown', alt: true, shift: true },
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.volumeBy(-0.05),
+  },
+  {
+    id: 'player.mute',
+    label: 'Audio: Mute / Unmute',
+    group: 'Player',
+    shortcut: { key: 'm', ctrlOrCmd: true, shift: true },
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.toggleMute(),
+  },
+  {
+    id: 'player.loop',
+    label: 'Audio: Loop track list on / off',
+    group: 'Player',
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.toggleLoop(),
+  },
+  {
+    id: 'player.stop',
+    label: 'Audio: Stop and close player',
+    group: 'Player',
+    shortcut: { key: 's', ctrlOrCmd: true, shift: true },
+    available: () => audioPlayer.active,
+    run: () => audioPlayer.stop(),
+  },
+  {
+    id: 'player.focus',
+    label: 'Audio: Focus player bar',
+    group: 'Player',
+    available: () => audioPlayer.active,
+    run: () => document.querySelector<HTMLElement>('[data-testid="audio-player"]')?.focus(),
   },
 ];
 
