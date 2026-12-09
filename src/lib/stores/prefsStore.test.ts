@@ -8,6 +8,7 @@ import {
   type PreviewSettings,
 } from '../uiState.svelte';
 import { DEFAULT_FILE_OPERATION_PREFS, loadPrefs, savePrefs } from '../ipc/prefs';
+import { viewState } from './viewStateStore.svelte';
 import { registerPane, type PaneApi } from './panesRegistry.svelte';
 
 // The IPC surface is mocked like FilePane.test.ts mocks its mutations module:
@@ -161,6 +162,7 @@ describe('prefsStore — paneSplit (FER-406)', () => {
       recentNewItems: true,
       recentWatchFolders: null,
       recentNewDays: 7,
+      lastSort: null,
       ...DEFAULT_FILE_OPERATION_PREFS,
     });
   });
@@ -516,5 +518,25 @@ describe('prefsStore — flush (FER-505)', () => {
     const store = makeStore();
     await store.init();
     await expect(store.flush()).resolves.toBe(false);
+  });
+});
+
+describe('prefsStore - last sort', () => {
+  it('init restores the saved sort into the panes', async () => {
+    mockedLoad.mockResolvedValue({ ...DEFAULTS, lastSort: { key: 'modified', dir: -1 } });
+    const store = makeStore();
+    await store.init();
+    expect(viewState.sort(0)).toEqual({ key: 'modified', dir: -1 });
+    expect(viewState.sort(1)).toEqual({ key: 'modified', dir: -1 });
+  });
+
+  it('choosing a sort reaches the debounced save payload', async () => {
+    vi.useFakeTimers();
+    mockedLoad.mockResolvedValue({ ...DEFAULTS, lastSort: null });
+    const store = makeStore();
+    await store.init();
+    viewState.setSort(0, 'size', -1);
+    await vi.advanceTimersByTimeAsync(400);
+    expect(mockedSave.mock.calls.at(-1)![0].lastSort).toEqual({ key: 'size', dir: -1 });
   });
 });

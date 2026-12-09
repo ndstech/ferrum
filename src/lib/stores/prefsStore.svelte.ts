@@ -33,6 +33,7 @@ import {
 import type { TerminalChoice } from '../ipc/shellOpen';
 import { paneById } from './panesRegistry.svelte';
 import { setTabsChangedHook } from './paneStore.svelte';
+import { viewState } from './viewStateStore.svelte';
 
 const SAVE_DEBOUNCE_MS = 300;
 
@@ -90,6 +91,8 @@ function snapshot(session: unknown): string {
     ui.recentNewItems,
     ui.recentWatchFolders,
     ui.recentNewDays,
+    viewState.lastSort?.key,
+    viewState.lastSort?.dir,
     ...operationPrefs(),
     session,
   ]);
@@ -169,6 +172,7 @@ export class PrefsStore {
       ui.recentNewDays = [1, 3, 7, 14, 30].includes(p.recentNewDays as number)
         ? (p.recentNewDays as number)
         : 7;
+      viewState.restoreLastSort(p.lastSort);
       // FER-511: display-only mirror of the path stored on disk. It is loaded from
       // load_prefs, updated after archive_rar_tool_set_path succeeds, and never persisted
       // by this store (see persist()).
@@ -289,6 +293,7 @@ export class PrefsStore {
       recentNewItems: ui.recentNewItems,
       recentWatchFolders: ui.recentWatchFolders ? [...ui.recentWatchFolders] : null,
       recentNewDays: ui.recentNewDays,
+      lastSort: viewState.lastSort ? { ...viewState.lastSort } : null,
       // FER-511: rarExePath is deliberately NOT part of the saved payload — the backend keeps
       // the disk value anyway, and the path only changes through archive_rar_tool_set_path
       // (which pops a native confirmation the webview can neither draw nor answer).

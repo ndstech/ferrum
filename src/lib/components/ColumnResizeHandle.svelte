@@ -173,8 +173,11 @@
   .colResizer.side-right {
     right: 0;
   }
+  /* The column grid has a 12px gap between cells. A left-side handle sits inside that gap
+     (8px wide, line 3px in => 7px from the next column's text, 5px from the previous one)
+     so the divider never touches a header label or its sort arrow. */
   .colResizer.side-left {
-    left: 0;
+    left: -10px;
   }
   .colResizer.side-right::after {
     content: '';

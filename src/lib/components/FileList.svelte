@@ -765,6 +765,8 @@
     display: flex;
     align-items: center;
     gap: 2px;
+    /* narrow columns: keep label/arrow clear of the divider in the gap */
+    padding: 0 2px;
   }
   .hSize .sortBtn {
     justify-content: flex-end;
