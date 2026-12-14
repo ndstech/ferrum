@@ -138,6 +138,8 @@ export interface Prefs extends Partial<FileOperationPrefs> {
   includeWindowsRecent?: boolean;
   /** FER-598: include newly added items of the watched folders (absent = true). */
   recentNewItems?: boolean;
+  showOneDrivePlace?: boolean;
+  showLinuxPlace?: boolean;
   /** FER-598: watched folders; absent/null = the Downloads folder. */
   recentWatchFolders?: string[] | null;
   /** FER-598: age window for new items in days (1, 3, 7, 14, 30; absent = 7). */
@@ -248,6 +250,8 @@ export function defaultPrefs(): Prefs {
     syncJournalSkip: false,
     includeWindowsRecent: true,
     recentNewItems: true,
+    showOneDrivePlace: true,
+    showLinuxPlace: true,
     recentWatchFolders: null,
     lastSort: null,
     recentNewDays: 7,

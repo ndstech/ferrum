@@ -8,6 +8,7 @@
   import { mockFavorites } from '../mockData';
   import { isInTauri } from '../ipc/tauri';
   import DrivesSection from './DrivesSection.svelte';
+  import ExtraPlacesSection from './ExtraPlacesSection.svelte';
   import { activity } from '../stores/activityStore.svelte';
   import { activePane } from '../stores/panesRegistry.svelte';
   import { shellOpen, type ActivityFavoriteDto, type ActivityItemDto } from '../ipc/activity';
@@ -114,6 +115,7 @@
         </div>
       {/if}
       <DrivesSection />
+      <ExtraPlacesSection />
       {#if activity.available}
         <ActivityDisclosure onsettings={() => (ui.settingsOpen = true)} />
         {#if activity.privateSession}

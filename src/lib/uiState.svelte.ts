@@ -182,6 +182,9 @@ class UiState {
   /** FER-598: Recent files sources (Settings). Windows Recent and watched folders default ON. */
   includeWindowsRecent: boolean = $state(true);
   recentNewItems: boolean = $state(true);
+  /** FER-603: Places groups (OneDrive, Linux/WSL) shown by default. */
+  showOneDrivePlace: boolean = $state(true);
+  showLinuxPlace: boolean = $state(true);
   /** null = the Downloads folder (resolved by the backend); otherwise the owner's list. */
   recentWatchFolders: string[] | null = $state(null);
   recentNewDays: number = $state(7);

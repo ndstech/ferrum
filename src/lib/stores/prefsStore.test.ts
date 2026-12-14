@@ -160,6 +160,8 @@ describe('prefsStore — paneSplit (FER-406)', () => {
       syncJournalSkip: false,
       includeWindowsRecent: true,
       recentNewItems: true,
+      showOneDrivePlace: true,
+      showLinuxPlace: true,
       recentWatchFolders: null,
       recentNewDays: 7,
       lastSort: null,
@@ -200,6 +202,22 @@ describe('prefsStore — addressOwnRow (FER-491)', () => {
     await vi.advanceTimersByTimeAsync(400);
     expect(mockedSave).toHaveBeenCalledTimes(1);
     expect(mockedSave.mock.calls[0][0].addressOwnRow).toBe(true);
+  });
+});
+
+describe('prefsStore — Places groups (FER-603)', () => {
+  it('missing keys mean shown; saved false hides', async () => {
+    const old = { ...DEFAULTS } as Record<string, unknown>;
+    delete old.showOneDrivePlace;
+    delete old.showLinuxPlace;
+    mockedLoad.mockResolvedValue(old as never);
+    await makeStore().init();
+    expect(ui.showOneDrivePlace).toBe(true);
+    expect(ui.showLinuxPlace).toBe(true);
+    mockedLoad.mockResolvedValue({ ...DEFAULTS, showLinuxPlace: false } as never);
+    await makeStore().init();
+    expect(ui.showOneDrivePlace).toBe(true);
+    expect(ui.showLinuxPlace).toBe(false);
   });
 });
 

@@ -51,6 +51,7 @@ pub mod office_text;
 pub mod ops;
 pub mod path_guard;
 pub mod path_suggest;
+pub mod places;
 pub mod prefs;
 pub mod preview;
 pub mod preview_archive;
@@ -111,6 +112,7 @@ pub fn run() {
             ipc::list_dir,
             ipc::list_drives,
             ipc::drive_letters_mask,
+            ipc::list_places,
             ipc::path_suggest,
             ipc::path_resolve,
             ipc::enqueue_dummy_op,

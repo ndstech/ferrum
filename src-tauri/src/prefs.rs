@@ -67,6 +67,10 @@ pub struct Prefs {
     /// FER-598: include Windows Recent (`shell:recent`) in the Recent files list. On by default;
     /// off means the folder is not read at all.
     pub include_windows_recent: bool,
+    /// FER-603: show the OneDrive group in Places. On by default.
+    pub show_onedrive_place: bool,
+    /// FER-603: show the Linux (WSL) group in Places. On by default.
+    pub show_linux_place: bool,
     /// FER-598: include newly added items of the watched folders. On by default.
     pub recent_new_items: bool,
     /// FER-598: watched folders. `None` (key absent) = the user's Downloads folder.
@@ -246,6 +250,8 @@ impl Default for Prefs {
             indexer_folder_sizes: false,
             sync_journal_skip: false,
             include_windows_recent: true,
+            show_onedrive_place: true,
+            show_linux_place: true,
             recent_new_items: true,
             recent_watch_folders: None,
             recent_new_days: 7,
@@ -626,6 +632,18 @@ mod tests {
     }
 
     #[test]
+    fn places_group_prefs_default_shown_and_roundtrip() {
+        let d = Prefs::default();
+        assert!(d.show_onedrive_place && d.show_linux_place);
+        let dir = temp("places");
+        fs::write(dir.join("config.json"), r#"{"showLinuxPlace":false}"#).unwrap();
+        let loaded = load_from(&dir);
+        assert!(loaded.show_onedrive_place);
+        assert!(!loaded.show_linux_place);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn recent_prefs_default_on_and_are_validated() {
         let d = Prefs::default();
         assert!(d.include_windows_recent && d.recent_new_items);
@@ -698,6 +716,8 @@ mod tests {
             indexer_folder_sizes: true,
             sync_journal_skip: true,
             include_windows_recent: true,
+            show_onedrive_place: true,
+            show_linux_place: true,
             recent_new_items: true,
             recent_watch_folders: None,
             recent_new_days: 7,
@@ -849,6 +869,8 @@ mod tests {
                 indexer_folder_sizes: false,
                 sync_journal_skip: false,
                 include_windows_recent: true,
+                show_onedrive_place: true,
+                show_linux_place: true,
                 recent_new_items: true,
                 recent_watch_folders: None,
                 recent_new_days: 7,
