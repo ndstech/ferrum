@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { suppressSideButton, handleSideButtonUp } from './lib/mouseNav';
   import Titlebar from './lib/components/Titlebar.svelte';
   import Sidebar from './lib/components/Sidebar.svelte';
   import FilePane from './lib/components/FilePane.svelte';
@@ -155,7 +156,12 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window
+  onkeydown={onKeydown}
+  onmousedown={suppressSideButton}
+  onmouseup={handleSideButtonUp}
+  onauxclick={suppressSideButton}
+/>
 
 {#if benchN}
   <Bench n={benchN} />

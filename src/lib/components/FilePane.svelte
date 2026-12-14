@@ -515,6 +515,12 @@
         anchor = undefined;
         void store.back();
       },
+      forward: () => {
+        selected.clear();
+        cursor = undefined;
+        anchor = undefined;
+        void store.forward();
+      },
       historyBack: () => [...(store.tab?.back ?? [])],
       listNames: () => store.rows.map((r) => r.entry.name),
       // FER-395 session provider: plain tab paths + active index.
