@@ -75,6 +75,8 @@ export interface PaneApi {
   focusList?(): void;
   /** Go back one history step (F2-22 Go Back, Alt+Left). */
   back?: () => void;
+  /** FER-602: go forward one history step (mouse button 4; the toolbar's forward button). */
+  forward?: () => void;
   /** FER-484: the current tab's back history (oldest first), for the Alt+Down dropdown. */
   historyBack?: () => string[];
   /** All entry names in the current listing (F2-20 collision pool). */
