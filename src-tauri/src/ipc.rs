@@ -231,6 +231,15 @@ pub async fn list_drives() -> Vec<DriveInfo> {
         .unwrap_or_default()
 }
 
+/// FER-603: OneDrive folders and installed WSL distros for the Places sidebar. Registry/env only:
+/// never touches `\\wsl.localhost` (that could boot the WSL VM).
+#[tauri::command]
+pub async fn list_places() -> crate::places::Places {
+    spawn_blocking(crate::places::list_places)
+        .await
+        .unwrap_or_default()
+}
+
 /// Present-drive-letter bitmask (bit 0 = A:). Instant, no media I/O: the
 /// sidebar polls this to notice drives added or removed (FER-496).
 #[tauri::command]

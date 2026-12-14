@@ -89,6 +89,8 @@ function snapshot(session: unknown): string {
     ui.syncJournalSkip,
     ui.includeWindowsRecent,
     ui.recentNewItems,
+    ui.showOneDrivePlace,
+    ui.showLinuxPlace,
     ui.recentWatchFolders,
     ui.recentNewDays,
     viewState.lastSort?.key,
@@ -166,6 +168,8 @@ export class PrefsStore {
       ui.syncJournalSkip = p.syncJournalSkip === true;
       ui.includeWindowsRecent = p.includeWindowsRecent !== false;
       ui.recentNewItems = p.recentNewItems !== false;
+      ui.showOneDrivePlace = p.showOneDrivePlace !== false;
+      ui.showLinuxPlace = p.showLinuxPlace !== false;
       ui.recentWatchFolders = Array.isArray(p.recentWatchFolders)
         ? p.recentWatchFolders.filter((f): f is string => typeof f === 'string')
         : null;
@@ -291,6 +295,8 @@ export class PrefsStore {
       syncJournalSkip: ui.syncJournalSkip,
       includeWindowsRecent: ui.includeWindowsRecent,
       recentNewItems: ui.recentNewItems,
+      showOneDrivePlace: ui.showOneDrivePlace,
+      showLinuxPlace: ui.showLinuxPlace,
       recentWatchFolders: ui.recentWatchFolders ? [...ui.recentWatchFolders] : null,
       recentNewDays: ui.recentNewDays,
       lastSort: viewState.lastSort ? { ...viewState.lastSort } : null,

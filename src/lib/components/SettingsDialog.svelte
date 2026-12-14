@@ -494,6 +494,38 @@
 
       <div class="rowSplit">
         <div class="lbl">
+          <div class="name">Show OneDrive in Places</div>
+          <div class="desc">OneDrive folders found on this PC</div>
+        </div>
+        <input
+          class="switch"
+          type="checkbox"
+          role="switch"
+          checked={ui.showOneDrivePlace}
+          aria-label="Show OneDrive in Places"
+          onchange={(e) => (ui.showOneDrivePlace = (e.currentTarget as HTMLInputElement).checked)}
+        />
+      </div>
+
+      <div class="rowSplit">
+        <div class="lbl">
+          <div class="name">Show Linux (WSL) in Places</div>
+          <div class="desc">
+            Installed WSL distributions; listed from the registry, WSL is not started
+          </div>
+        </div>
+        <input
+          class="switch"
+          type="checkbox"
+          role="switch"
+          checked={ui.showLinuxPlace}
+          aria-label="Show Linux (WSL) in Places"
+          onchange={(e) => (ui.showLinuxPlace = (e.currentTarget as HTMLInputElement).checked)}
+        />
+      </div>
+
+      <div class="rowSplit">
+        <div class="lbl">
           <div class="name">Tawarkan scan cepat (Disk usage dan Sync)</div>
           <div class="desc">
             Drive NTFS lokal: tanya dulu sebelum scan apakah mau baca MFT lewat helper admin (UAC)

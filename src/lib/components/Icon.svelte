@@ -99,6 +99,10 @@
     <circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="2.5" />
   {:else if name === 'star'}
     <path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z" />
+  {:else if name === 'cloud'}
+    <path d="M7 18a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8.6 4.7 4.7 0 0 1 17 18z" />
+  {:else if name === 'terminal'}
+    <rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M7.5 10l3 2.5-3 2.5M13 15h4" />
   {:else if name === 'tree'}
     <path d="M5 4v14a2 2 0 0 0 2 2h3M5 10h5" />
     <rect x="12" y="7" width="8" height="6" rx="1.5" /><rect
