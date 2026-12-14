@@ -1,0 +1,9 @@
+# Ferrum 0.2.11 — changelog
+
+- **Arrow keys in Grid view** work right after you choose Grid from the View menu. Before, focus stayed on the View button until you clicked a cell.
+- **Column header dividers** no longer cross the Size and Modified labels or sort arrows. The last sort you chose (column and direction) is remembered and used as the starting sort of new pane views at launch.
+- **Images open in the built-in viewer.** Enter or double-click on a local image opens it, with the images visible in the pane as the list. Archives, the Recent view and URI-style paths still open with Windows. Shift+Enter, or `O` in the viewer, opens the image in the default app. `E` in the viewer opens it in Jepret (`jepret.exe --editor <file>`), if installed; errors show as a toast.
+- **Image viewer controls.** Mouse wheel zooms at the cursor (25-400%), double-click switches between Fit and 100%, drag or Shift+arrow pans, `+` `-` `0` `1` set the zoom, `R` / `Shift+R` rotate the view, `I` shows an info line, `B` a checkerboard background, `?` help, Ctrl+C copies the path. Hover arrows and the next/previous images are preloaded so stepping through is faster.
+- **Mouse side buttons.** Back and Forward on the mouse move through the history of the pane under the pointer, which also becomes active. They are ignored while a dialog, the command palette or the image viewer is open.
+- **WSL distros and OneDrive in Places.** The Places sidebar gets a **OneDrive** group (personal and business) and a **Linux** group (one entry per installed WSL distro). Listing does not start the WSL virtual machine. Two Settings toggles show or hide each group (both on by default).
+- **The window remembers its size and position.** Size, position and maximized state are restored at the next start. The first run opens maximized. If the saved position is mostly off-screen (for example a monitor was unplugged), the window opens maximized instead.
