@@ -19,6 +19,7 @@ describe('file-operation preferences', () => {
     expect(prefs.showHidden).toBe(true);
     expect(prefs.confirmBeforeDeleting).toBe(true);
     expect(prefs.verifyAfterCopy).toBe(false);
+    expect(prefs.openQueueOnTransfer).toBe(true);
     expect(prefs.copyBufferKiB).toBe(1024);
     expect(prefs.copyThreads).toBe(0);
     expect(prefs.copySafeWrite).toBe(false);

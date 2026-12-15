@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render } from '@testing-library/svelte';
+import { cleanup, fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import App from '../../App.svelte';
 import Dialogs from './Dialogs.svelte';
@@ -71,6 +71,8 @@ afterEach(() => {
   invMocks.recordQueuedMove.mockClear();
   prefs.fileOperations.confirmBeforeDeleting = true;
   prefs.fileOperations.conflictPolicy = 'ask';
+  prefs.fileOperations.openQueueOnTransfer = true;
+  ops.panelOpen = false;
 });
 
 describe('mutation dialogs (task 10)', () => {
@@ -426,6 +428,32 @@ describe('DSK-06.3: completed mutations invalidate a touching scan', () => {
       ['C:\\Projects\\README.md'],
       'D:\\Backup',
     );
+  });
+
+  it('FER-611: an accepted copy or move shows the queue, unless the pref is off', async () => {
+    for (const [kind, on] of [
+      ['move', true],
+      ['copy', true],
+      ['copy', false],
+    ] as const) {
+      ops.panelOpen = false;
+      prefs.fileOperations.openQueueOnTransfer = on;
+      render(Dialogs);
+      (kind === 'copy' ? mutMocks.enqueueCopy : mutMocks.enqueueMove).mockResolvedValueOnce('op-x');
+      dialogs.open({
+        kind,
+        paths: ['E:\\x\\f.txt'],
+        target: 'D:\\Backup',
+        totalFiles: 1,
+        totalBytes: 10,
+        conflicts: [],
+      });
+      await tick();
+      fireEvent.click(primaryButton(kind === 'copy' ? 'Copy' : 'Move'));
+      await vi.waitFor(() => expect(dialogs.current).toBeNull());
+      expect(ops.panelOpen).toBe(on);
+      cleanup(); // one mounted Dialogs per round
+    }
   });
 
   it('FER-572: a pasted cut empties the clipboard only after the move completed', async () => {

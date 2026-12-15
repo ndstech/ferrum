@@ -47,6 +47,7 @@ function operationPrefs(): unknown[] {
   return [
     fileOperations.confirmBeforeDeleting,
     fileOperations.verifyAfterCopy,
+    fileOperations.openQueueOnTransfer,
     fileOperations.copyBufferKiB,
     fileOperations.copyThreads,
     fileOperations.copySafeWrite,

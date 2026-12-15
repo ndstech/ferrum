@@ -24,7 +24,29 @@ class OpsStore {
   // mutation bumps `rev`, which `active` / `all` read. Without it an open panel never saw progress.
   ops = new Map<OperationId, OperationProgress>();
   private rev = $state(0);
-  panelOpen = $state(false);
+  private open = $state(false);
+  private passive = $state(false);
+  /**
+   * Whether the queue panel is showing. Assigning it is always an explicit open/close by the
+   * user (toolbar, Alt+B, close button): the panel is then the usual focus-taking modal.
+   */
+  get panelOpen(): boolean {
+    return this.open;
+  }
+  set panelOpen(v: boolean) {
+    this.open = v;
+    this.passive = false;
+  }
+  /** FER-611: opened by a starting transfer, not by the user: no scrim, no focus grab. */
+  get panelPassive(): boolean {
+    return this.open && this.passive;
+  }
+  /** Open the panel without taking focus or blocking the panes. A panel already open stays as is. */
+  openPanelPassive(): void {
+    if (this.open) return;
+    this.open = true;
+    this.passive = true;
+  }
   /** FER-471: live copy-thread state of the jobs that are copying (backend-owned). */
   copyControls = new SvelteMap<OperationId, CopyControlState>();
 

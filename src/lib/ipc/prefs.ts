@@ -63,6 +63,8 @@ export type ConflictPolicy = 'ask' | 'overwrite' | 'skip' | 'keepBoth';
 export interface FileOperationPrefs {
   confirmBeforeDeleting: boolean;
   verifyAfterCopy: boolean;
+  /** FER-611: show the queue panel (without taking focus) when a Copy or Move starts. */
+  openQueueOnTransfer: boolean;
   copyBufferKiB: number;
   /** FER-471: default copy worker count. 0 = automatic (adaptive), 1..16 fixed. */
   copyThreads: number;
@@ -78,6 +80,7 @@ export interface FileOperationPrefs {
 export const DEFAULT_FILE_OPERATION_PREFS: FileOperationPrefs = {
   confirmBeforeDeleting: true,
   verifyAfterCopy: false,
+  openQueueOnTransfer: true,
   copyBufferKiB: 1024,
   copyThreads: 0,
   copySafeWrite: false,
@@ -177,6 +180,10 @@ export function normalizeFileOperationPrefs(
       typeof value?.verifyAfterCopy === 'boolean'
         ? value.verifyAfterCopy
         : DEFAULT_FILE_OPERATION_PREFS.verifyAfterCopy,
+    openQueueOnTransfer:
+      typeof value?.openQueueOnTransfer === 'boolean'
+        ? value.openQueueOnTransfer
+        : DEFAULT_FILE_OPERATION_PREFS.openQueueOnTransfer,
     copyBufferKiB:
       typeof rawBuffer === 'number' && Number.isFinite(rawBuffer)
         ? Math.min(COPY_BUFFER_MAX_KIB, Math.max(COPY_BUFFER_MIN_KIB, Math.round(rawBuffer)))

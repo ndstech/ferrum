@@ -82,6 +82,8 @@ pub struct Prefs {
     pub last_sort: Option<LastSort>,
     pub confirm_before_deleting: bool,
     pub verify_after_copy: bool,
+    /// FER-611: open the operation queue panel (without taking focus) when a Copy or Move starts.
+    pub open_queue_on_transfer: bool,
     /// JSON key is `copyBufferKiB` (the frontend contract); camelCase alone
     /// would emit `copyBufferKib`, which the UI never reads or writes.
     #[serde(rename = "copyBufferKiB", alias = "copyBufferKib")]
@@ -258,6 +260,7 @@ impl Default for Prefs {
             last_sort: None,
             confirm_before_deleting: true,
             verify_after_copy: false,
+            open_queue_on_transfer: true,
             copy_buffer_kib: 1024,
             copy_threads: 0,
             copy_safe_write: false,
@@ -724,6 +727,7 @@ mod tests {
             last_sort: None,
             confirm_before_deleting: false,
             verify_after_copy: true,
+            open_queue_on_transfer: false,
             copy_buffer_kib: 2048,
             copy_threads: 8,
             copy_safe_write: true,
@@ -877,6 +881,7 @@ mod tests {
                 last_sort: None,
                 confirm_before_deleting: false,
                 verify_after_copy: false,
+                open_queue_on_transfer: true,
                 copy_buffer_kib: 0,
                 copy_threads: 99,
                 copy_safe_write: false,
@@ -1233,6 +1238,7 @@ mod tests {
         assert!(p.show_hidden);
         assert!(p.confirm_before_deleting);
         assert!(!p.verify_after_copy);
+        assert!(p.open_queue_on_transfer);
         assert_eq!(p.copy_buffer_kib, 1024);
         assert_eq!(p.conflict_policy, "ask");
         assert!(p.preserve_timestamps);

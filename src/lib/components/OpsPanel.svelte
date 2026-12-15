@@ -112,12 +112,23 @@
       },
     };
   }
-  const dialogOpts = {
-    onEscape: () => (ops.panelOpen = false),
-    initial: () =>
-      panelEl?.querySelector<HTMLElement>('.job') ??
-      panelEl?.querySelector<HTMLElement>('button:not([disabled])'),
-  };
+  // FER-611: a panel opened by a starting transfer is passive: it leaves the keyboard focus on
+  // the pane (the initial target is whatever is already focused) and does not mute shortcuts.
+  // The block below is keyed on the mode, so these options are read once per mount.
+  function makeDialogOpts() {
+    const passive = ops.panelPassive;
+    return {
+      onEscape: () => (ops.panelOpen = false),
+      modal: !passive,
+      initial: () =>
+        passive
+          ? document.activeElement instanceof HTMLElement
+            ? document.activeElement
+            : document.body
+          : (panelEl?.querySelector<HTMLElement>('.job') ??
+            panelEl?.querySelector<HTMLElement>('button:not([disabled])')),
+    };
+  }
 
   function onPanelKey(e: KeyboardEvent) {
     if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && e.key.toLowerCase() === 'b') {
@@ -145,193 +156,197 @@
 </script>
 
 {#if ops.panelOpen}
-  <div class="scrim" onmousedown={() => (ops.panelOpen = false)}></div>
-  <aside
-    class="panel"
-    role="dialog"
-    aria-modal="true"
-    aria-label="Background Transfer Manager"
-    tabindex="-1"
-    use:grab
-    use:dialog={dialogOpts}
-    onkeydown={onPanelKey}
-  >
-    <header>
-      <Icon name="queue" size={15} />
-      <span class="title">Background Transfer Manager</span>
-      {#if hasFinished}
-        <button
-          class="ghost"
-          onclick={() => {
-            jobs.clearFinished();
-            void ops.clearFinished();
-          }}
-        >
-          <Mnemonic label="Clear &history" />
-        </button>
-      {/if}
-      <button class="icon" title="Collapse" onclick={() => (ops.panelOpen = false)}>
-        <Icon name="close" size={11} />
-      </button>
-    </header>
-
-    {#if jobs.docked.length > 0}
-      <div class="sectionLabel">Background jobs</div>
-      <div class="list" data-testid="jobs-list">
-        {#each jobs.docked as job (job.id)}
-          {@const pct = jobPercent(job)}
-          <div
-            class="job"
-            class:done={!isJobActive(job)}
-            tabindex="-1"
-            data-testid="bg-job"
-            data-job-id={job.id}
-            data-state={job.state}
-            onkeydown={(e) => jobKey(e, job)}
+  {#key ops.panelPassive}
+    {#if !ops.panelPassive}
+      <div class="scrim" onmousedown={() => (ops.panelOpen = false)}></div>
+    {/if}
+    <aside
+      class="panel"
+      role="dialog"
+      aria-modal={ops.panelPassive ? 'false' : 'true'}
+      aria-label="Background Transfer Manager"
+      tabindex="-1"
+      use:grab
+      use:dialog={makeDialogOpts()}
+      onkeydown={onPanelKey}
+    >
+      <header>
+        <Icon name="queue" size={15} />
+        <span class="title">Background Transfer Manager</span>
+        {#if hasFinished}
+          <button
+            class="ghost"
+            onclick={() => {
+              jobs.clearFinished();
+              void ops.clearFinished();
+            }}
           >
-            <div class="row1">
-              <span class="kind"
-                >{kindLabel[job.kind]}{job.position ? ` (${job.position})` : ''}</span
-              >
-              <span class="name mono" title={job.subject}>{job.subject}</span>
-              <span class="pct mono">{pct === null ? '' : `${pct}%`}</span>
-            </div>
+            <Mnemonic label="Clear &history" />
+          </button>
+        {/if}
+        <button class="icon" title="Collapse" onclick={() => (ops.panelOpen = false)}>
+          <Icon name="close" size={11} />
+        </button>
+      </header>
+
+      {#if jobs.docked.length > 0}
+        <div class="sectionLabel">Background jobs</div>
+        <div class="list" data-testid="jobs-list">
+          {#each jobs.docked as job (job.id)}
+            {@const pct = jobPercent(job)}
             <div
-              class="bar"
-              role="progressbar"
-              aria-label={`${kindLabel[job.kind]} progress`}
-              aria-valuemin="0"
-              aria-valuemax="100"
-              aria-valuenow={pct ?? undefined}
+              class="job"
+              class:done={!isJobActive(job)}
+              tabindex="-1"
+              data-testid="bg-job"
+              data-job-id={job.id}
+              data-state={job.state}
+              onkeydown={(e) => jobKey(e, job)}
             >
+              <div class="row1">
+                <span class="kind"
+                  >{kindLabel[job.kind]}{job.position ? ` (${job.position})` : ''}</span
+                >
+                <span class="name mono" title={job.subject}>{job.subject}</span>
+                <span class="pct mono">{pct === null ? '' : `${pct}%`}</span>
+              </div>
               <div
-                class="fill"
-                class:indeterminate={pct === null && isJobActive(job)}
-                style:width={pct === null && !isJobActive(job)
-                  ? '100%'
-                  : pct === null
-                    ? undefined
-                    : `${pct}%`}
-              ></div>
-            </div>
-            {#if job.state === 'running' && job.currentMember}
-              <div class="name mono">{job.currentMember}</div>
-            {/if}
-            {#if job.summary}
-              <div class="jobSummary" class:errorText={job.state === 'failed'}>{job.summary}</div>
-            {/if}
-            <div class="row2">
-              <span>{jobState[job.state]}</span>
-              <span class="rowActions">
-                {#if job.state === 'needsInput'}
-                  <button class="ghost" onclick={() => void jobPrimary(job)}>
-                    {job.prompt?.label ?? 'Respond'}…
-                  </button>
-                {/if}
-                {#if isJobActive(job)}
-                  <button
-                    class="ghost danger"
-                    disabled={job.state === 'cancelling'}
-                    onclick={() => jobs.cancel(job)}>Cancel</button
-                  >
-                {:else}
-                  {#if job.result}
+                class="bar"
+                role="progressbar"
+                aria-label={`${kindLabel[job.kind]} progress`}
+                aria-valuemin="0"
+                aria-valuemax="100"
+                aria-valuenow={pct ?? undefined}
+              >
+                <div
+                  class="fill"
+                  class:indeterminate={pct === null && isJobActive(job)}
+                  style:width={pct === null && !isJobActive(job)
+                    ? '100%'
+                    : pct === null
+                      ? undefined
+                      : `${pct}%`}
+                ></div>
+              </div>
+              {#if job.state === 'running' && job.currentMember}
+                <div class="name mono">{job.currentMember}</div>
+              {/if}
+              {#if job.summary}
+                <div class="jobSummary" class:errorText={job.state === 'failed'}>{job.summary}</div>
+              {/if}
+              <div class="row2">
+                <span>{jobState[job.state]}</span>
+                <span class="rowActions">
+                  {#if job.state === 'needsInput'}
                     <button class="ghost" onclick={() => void jobPrimary(job)}>
-                      {job.result.label}
+                      {job.prompt?.label ?? 'Respond'}…
                     </button>
                   {/if}
-                  <button class="ghost" onclick={() => void dismissJob(job)}>Dismiss</button>
-                {/if}
-              </span>
+                  {#if isJobActive(job)}
+                    <button
+                      class="ghost danger"
+                      disabled={job.state === 'cancelling'}
+                      onclick={() => jobs.cancel(job)}>Cancel</button
+                    >
+                  {:else}
+                    {#if job.result}
+                      <button class="ghost" onclick={() => void jobPrimary(job)}>
+                        {job.result.label}
+                      </button>
+                    {/if}
+                    <button class="ghost" onclick={() => void dismissJob(job)}>Dismiss</button>
+                  {/if}
+                </span>
+              </div>
             </div>
-          </div>
-        {/each}
-      </div>
-      {#if ops.all.length > 0}
-        <div class="sectionLabel">Transfers</div>
-      {/if}
-    {/if}
-
-    {#if ops.all.length === 0 && jobs.docked.length === 0}
-      <div class="empty">
-        <p>No transfers.</p>
-        <button class="ghost" onclick={() => void ops.enqueueDummy(1500)}>
-          Run 1.5s test job
-        </button>
-      </div>
-    {:else if ops.all.length > 0}
-      <div class="list">
-        {#each view.active as op (op.operationId)}
-          <div class="job" tabindex="-1">
-            <div class="row1">
-              <span class="kind">{op.kind}</span>
-              <span class="name mono">{detailLine(op)}</span>
-              <span class="pct mono">{Math.round(pctOf(op))}%</span>
-            </div>
-            <div class="bar"><div class="fill" style:width="{pctOf(op)}%"></div></div>
-            {#if op.state === 'running' && ops.copyControlOf(op.operationId)}
-              <CopyControls control={ops.copyControlOf(op.operationId)!} />
-            {/if}
-            <div class="row2">
-              <span>{stateLabel[op.state]}</span>
-              <button class="ghost danger" onclick={() => void ops.cancel(op.operationId)}>
-                Cancel
-              </button>
-            </div>
-          </div>
-        {/each}
-        {#if view.active.length > 0 && view.history.length > 0}
-          <div class="sectionLabel">History</div>
+          {/each}
+        </div>
+        {#if ops.all.length > 0}
+          <div class="sectionLabel">Transfers</div>
         {/if}
-        {#each view.history as op (op.operationId)}
-          <div class="job done" tabindex="-1">
-            <div class="row1">
-              <span class="kind">{op.kind}</span>
-              <span class="name mono">{detailLine(op)}</span>
-              <span class="pct mono"
-                >{op.state === 'failed'
-                  ? 'failed'
-                  : op.state === 'cancelled'
-                    ? 'stopped'
-                    : '100%'}</span
-              >
+      {/if}
+
+      {#if ops.all.length === 0 && jobs.docked.length === 0}
+        <div class="empty">
+          <p>No transfers.</p>
+          <button class="ghost" onclick={() => void ops.enqueueDummy(1500)}>
+            Run 1.5s test job
+          </button>
+        </div>
+      {:else if ops.all.length > 0}
+        <div class="list">
+          {#each view.active as op (op.operationId)}
+            <div class="job" tabindex="-1">
+              <div class="row1">
+                <span class="kind">{op.kind}</span>
+                <span class="name mono">{detailLine(op)}</span>
+                <span class="pct mono">{Math.round(pctOf(op))}%</span>
+              </div>
+              <div class="bar"><div class="fill" style:width="{pctOf(op)}%"></div></div>
+              {#if op.state === 'running' && ops.copyControlOf(op.operationId)}
+                <CopyControls control={ops.copyControlOf(op.operationId)!} />
+              {/if}
+              <div class="row2">
+                <span>{stateLabel[op.state]}</span>
+                <button class="ghost danger" onclick={() => void ops.cancel(op.operationId)}>
+                  Cancel
+                </button>
+              </div>
             </div>
-            <div class="bar"><div class="fill" style:width="100%"></div></div>
-            <div class="row2">
-              <span>
-                {stateLabel[op.state]}{#if durationMsOf(op) !== null}
-                  · {formatDuration(durationMsOf(op)!)}
-                {/if}
-              </span>
-              <span class="rowActions">
-                {#if failureCount(op) > 0}
-                  <button class="ghost" onclick={() => toggleDetail(op.operationId)}>
-                    {expanded.has(op.operationId) ? 'Hide' : 'Details'} ({failureCount(op)})
-                  </button>
-                {/if}
-                {#if isRetryable(op)}
-                  <button class="ghost" onclick={() => retry(op)}>Retry</button>
-                {/if}
-              </span>
+          {/each}
+          {#if view.active.length > 0 && view.history.length > 0}
+            <div class="sectionLabel">History</div>
+          {/if}
+          {#each view.history as op (op.operationId)}
+            <div class="job done" tabindex="-1">
+              <div class="row1">
+                <span class="kind">{op.kind}</span>
+                <span class="name mono">{detailLine(op)}</span>
+                <span class="pct mono"
+                  >{op.state === 'failed'
+                    ? 'failed'
+                    : op.state === 'cancelled'
+                      ? 'stopped'
+                      : '100%'}</span
+                >
+              </div>
+              <div class="bar"><div class="fill" style:width="100%"></div></div>
+              <div class="row2">
+                <span>
+                  {stateLabel[op.state]}{#if durationMsOf(op) !== null}
+                    · {formatDuration(durationMsOf(op)!)}
+                  {/if}
+                </span>
+                <span class="rowActions">
+                  {#if failureCount(op) > 0}
+                    <button class="ghost" onclick={() => toggleDetail(op.operationId)}>
+                      {expanded.has(op.operationId) ? 'Hide' : 'Details'} ({failureCount(op)})
+                    </button>
+                  {/if}
+                  {#if isRetryable(op)}
+                    <button class="ghost" onclick={() => retry(op)}>Retry</button>
+                  {/if}
+                </span>
+              </div>
+              {#if op.error}
+                <div class="errorText" title={op.error}>{op.error}</div>
+              {/if}
+              {#if expanded.has(op.operationId) && failureCount(op) > 0}
+                <ul class="failures">
+                  {#each op.failures ?? [] as f (f.path + f.message)}
+                    <li>
+                      <span class="mono path">{f.path}</span>
+                      <span class="why">{f.message}</span>
+                    </li>
+                  {/each}
+                </ul>
+              {/if}
             </div>
-            {#if op.error}
-              <div class="errorText" title={op.error}>{op.error}</div>
-            {/if}
-            {#if expanded.has(op.operationId) && failureCount(op) > 0}
-              <ul class="failures">
-                {#each op.failures ?? [] as f (f.path + f.message)}
-                  <li>
-                    <span class="mono path">{f.path}</span>
-                    <span class="why">{f.message}</span>
-                  </li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
-        {/each}
-      </div>
-    {/if}
-  </aside>
+          {/each}
+        </div>
+      {/if}
+    </aside>
+  {/key}
 {/if}
 
 <style>

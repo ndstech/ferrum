@@ -693,6 +693,20 @@
 
       <div class="rowSplit">
         <div class="lbl">
+          <div class="name">Show queue when copying or moving</div>
+          <div class="desc">Open the operations queue when a Copy or Move starts</div>
+        </div>
+        <input
+          class="switch"
+          type="checkbox"
+          role="switch"
+          bind:checked={prefs.fileOperations.openQueueOnTransfer}
+          aria-label="Show queue when copying or moving"
+        />
+      </div>
+
+      <div class="rowSplit">
+        <div class="lbl">
           <div class="name">Copy buffer (KiB)</div>
           <div class="desc">{COPY_BUFFER_MIN_KIB}–{COPY_BUFFER_MAX_KIB} KiB</div>
         </div>
