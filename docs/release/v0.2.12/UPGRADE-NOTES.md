@@ -20,7 +20,7 @@ Settings, session, Directory Hotlist, Activity history, comments, sync profiles,
 
 If you downgrade to 0.2.11, this field is ignored.
 
-**The default-file-manager setting is not in `config.json`.** It is per Windows user and is stored in that user's registry (`HKCU\Software\Classes\Directory\shell`, `Drive\shell` and `HKCU\Software\Ferrum\ShellIntegration`). It is **off** after the upgrade, so folders keep opening in Explorer until you turn on Settings > General > Use Ferrum as the default file manager. Turning it off restores the previous defaults. The uninstaller restores them for every signed-in account; an account that was not signed in keeps the entry (see KNOWN-ISSUES.md).
+**The default-file-manager setting is not in `config.json`.** It is per Windows user and is stored in that user's registry (`HKCU\Software\Classes\Directory\shell`, `Drive\shell` and `HKCU\Software\Ferrum\ShellIntegration`). It is **off** after the upgrade, so folders keep opening in Explorer until you turn on Settings > Appearance > Use Ferrum as the default file manager. Turning it off restores the previous defaults. The uninstaller restores them for every signed-in account; an account that was not signed in keeps the entry (see KNOWN-ISSUES.md).
 
 ## Behaviour that differs from 0.2.11
 

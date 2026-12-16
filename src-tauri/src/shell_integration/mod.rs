@@ -1,4 +1,4 @@
-//! FER-604: Ferrum as the default file manager (opt in, Settings > General).
+//! FER-604: Ferrum as the default file manager (opt in, Settings > Appearance).
 //!
 //! Three parts, all off until the user turns the setting on:
 //! - `registry`: the `Directory`/`Drive` default verb starts `ferrum.exe --open "<folder>"`.

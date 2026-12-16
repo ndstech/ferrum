@@ -1,7 +1,7 @@
 # FER-604: Ferrum as the default file manager
 
 Status: implemented (opt in). Code: `src-tauri/src/shell_integration/`, `src/lib/shellOpen.ts`,
-Settings > General "Use Ferrum as the default file manager", uninstall hook in
+Settings > Appearance "Use Ferrum as the default file manager", uninstall hook in
 `src-tauri/windows/installer-hooks.nsh` (FER604 macros).
 
 ## Goal
