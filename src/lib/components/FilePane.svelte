@@ -34,7 +34,7 @@
   import { canViewInApp, imageViewer } from '../stores/imageViewerStore.svelte';
   import { formatSize, parentOf } from '../format';
   import { homeDir } from '@tauri-apps/api/path';
-  import { registerPane } from '../stores/panesRegistry.svelte';
+  import { markPaneBooted, registerPane } from '../stores/panesRegistry.svelte';
   import { buildPaneProbe, registerPaneContext } from '../ai/contextPanes';
   import { prefs } from '../stores/prefsStore.svelte';
   import { watcher } from '../stores/watchStore.svelte';
@@ -356,15 +356,16 @@
       return;
     }
     // Default boot: home directory under Tauri, prototype mock in browser.
+    // Awaited (FER-604): the boot is done only once the first tab is in place.
     if (isInTauri()) {
-      void store.newTab(store.homePath);
+      await store.newTab(store.homePath);
     } else {
-      void store.newTab(mockHome[paneId]);
+      await store.newTab(mockHome[paneId]);
     }
   }
 
   onMount(() => {
-    void bootTabs();
+    void bootTabs().finally(() => markPaneBooted(paneId));
     // Read-only snapshot source for the AI assistant (FER-160): getters are evaluated per call.
     const side = paneId === 0 ? 'left' : 'right';
     const offContext = registerPaneContext(

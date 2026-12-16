@@ -88,6 +88,29 @@ export interface PaneApi {
 
 const panes = new SvelteMap<PaneId, PaneApi>();
 
+// FER-604: a pane is "booted" once its first tabs are in place (session restore or home). Work
+// that navigates a pane at startup (a folder opened from another app) waits for this, so the
+// restore does not overwrite it.
+const boots: Partial<Record<PaneId, { promise: Promise<void>; resolve: () => void }>> = {};
+function bootEntry(id: PaneId) {
+  let entry = boots[id];
+  if (!entry) {
+    let resolve: () => void = () => {};
+    const promise = new Promise<void>((r) => (resolve = r));
+    entry = { promise, resolve };
+    boots[id] = entry;
+  }
+  return entry;
+}
+export function markPaneBooted(id: PaneId): void {
+  bootEntry(id).resolve();
+}
+/** Resolves when both panes booted, or after `timeoutMs` (a pane that never mounts). */
+export function panesBooted(timeoutMs = 15_000): Promise<void> {
+  const both = Promise.all([bootEntry(0).promise, bootEntry(1).promise]).then(() => {});
+  return Promise.race([both, new Promise<void>((r) => setTimeout(r, timeoutMs))]);
+}
+
 export function registerPane(id: PaneId, api: PaneApi): () => void {
   panes.set(id, api);
   return () => panes.delete(id);

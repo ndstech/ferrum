@@ -26,7 +26,16 @@ windows = { version = "0.62.2", features = [
     "Win32_System_Com_StructuredStorage",
     "Win32_System_Ole",
     "Win32_UI_Shell_Common",
+    # FER-604: IShellWindows registration (shell_integration/shellwin.rs).
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Variant",
+    "Win32_UI_Shell",
+    "Win32_UI_Controls",
+    "Win32_UI_WindowsAndMessaging",
 ] }
+# FER-604: `#[implement]` expands to paths under `windows_core`.
+windows-core = "0.62"
 
 [dependencies]
 serde_json = "1.0"
