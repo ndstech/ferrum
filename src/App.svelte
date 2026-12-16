@@ -66,6 +66,13 @@
   import { isInTauri } from './lib/ipc/tauri';
   import { installCloseGuard } from './lib/quit';
   import { GOTO_EVENT } from './lib/searchSeparate';
+  import {
+    SHELL_OPEN_EVENT,
+    reportPaneFolders,
+    takePendingOpens,
+  } from './lib/ipc/shellIntegration';
+  import { applyShellOpens } from './lib/shellOpen';
+  import { getPane, panesBooted } from './lib/stores/panesRegistry.svelte';
 
   $effect(() => {
     ui.applyToDocument();
@@ -83,6 +90,35 @@
         if (typeof dir === 'string' && dir) activePane()?.openPath?.(dir);
       });
     }
+  });
+
+  // FER-604: folders opened from other apps and "Show in folder" while Ferrum is the default
+  // file manager. Requests wait in the backend; pull them once both panes booted (session
+  // restored), then on every event.
+  onMount(() => {
+    if (!isInTauri() || isSearchWindow()) return;
+    let off: (() => void) | undefined;
+    let stopped = false;
+    const pull = async () => applyShellOpens(await takePendingOpens());
+    void (async () => {
+      await panesBooted(); // after session restore, so it cannot overwrite the request
+      if (stopped) return;
+      off = await listen(SHELL_OPEN_EVENT, () => void pull());
+      await pull();
+    })();
+    return () => {
+      stopped = true;
+      off?.();
+    };
+  });
+
+  // FER-604: the folders both panes show, so "Show in folder" finds them (ignored while off).
+  $effect(() => {
+    if (!isInTauri() || isSearchWindow()) return;
+    const folders = ([0, 1] as const)
+      .map((id) => getPane(id)?.path)
+      .filter((p): p is string => typeof p === 'string' && p.length > 0);
+    reportPaneFolders(folders);
   });
 
   // FER-583: every close path of the main window (X, Alt+F4, taskbar) asks first while work runs.

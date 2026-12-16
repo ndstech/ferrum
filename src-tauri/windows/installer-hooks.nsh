@@ -109,12 +109,69 @@
   Pop $0
 !macroend
 
+; FER-604: give folders back to Explorer when Ferrum is uninstalled (Settings > "Use Ferrum as the
+; default file manager" writes these keys under each user's HKCU; see
+; src-tauri/src/shell_integration/registry.rs). Registry only, nothing is executed.
+; The uninstaller runs elevated, possibly as another (admin) account, so every hive loaded under
+; HKU is checked (the accounts that are signed in), not only HKCU. A user who was not signed in
+; keeps the setting; the recovery is in docs/design/fer604-default-file-manager.md.
+; The default verb is reset only while it is still ours; the value it had before is restored from
+; <hive>\Software\Ferrum\ShellIntegration\Prev<Class>.
+!macro FER604_RESTORE_CLASS HIVE CLASS
+  ReadRegStr $R6 HKU "${HIVE}\Software\Classes\${CLASS}\shell" ""
+  ${If} $R6 == "Ferrum.Open"
+    ReadRegStr $R7 HKU "${HIVE}\Software\Ferrum\ShellIntegration" "Prev${CLASS}"
+    ${If} $R7 == ""
+    ${OrIf} $R7 == "Ferrum.Open"
+      DeleteRegValue HKU "${HIVE}\Software\Classes\${CLASS}\shell" ""
+    ${Else}
+      WriteRegStr HKU "${HIVE}\Software\Classes\${CLASS}\shell" "" $R7
+    ${EndIf}
+  ${EndIf}
+  DeleteRegKey HKU "${HIVE}\Software\Classes\${CLASS}\shell\Ferrum.Open"
+  DeleteRegValue HKU "${HIVE}\Software\Ferrum\ShellIntegration" "Prev${CLASS}"
+!macroend
+
+!macro FER604_RESTORE_EXPLORER
+  Push $R4
+  Push $R5
+  Push $R6
+  Push $R7
+  DetailPrint "Ferrum: folders open in Explorer again"
+  StrCpy $R4 0
+  ${Do}
+    EnumRegKey $R5 HKU "" $R4
+    ${If} $R5 == ""
+      ${Break}
+    ${EndIf}
+    IntOp $R4 $R4 + 1
+    ; HKU\<SID>_Classes is the same data seen through the merged view: skip it.
+    StrCpy $R6 $R5 "" -8
+    ${If} $R6 != "_Classes"
+      !insertmacro FER604_RESTORE_CLASS "$R5" "Directory"
+      !insertmacro FER604_RESTORE_CLASS "$R5" "Drive"
+      DeleteRegKey /ifempty HKU "$R5\Software\Ferrum\ShellIntegration"
+    ${EndIf}
+  ${Loop}
+  ; SHCNE_ASSOCCHANGED, SHCNF_IDLIST
+  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
+  Pop $R7
+  Pop $R6
+  Pop $R5
+  Pop $R4
+!macroend
+
 !macro NSIS_HOOK_PREUNINSTALL
   ; Stop + delete the service with System32 tools before its exe is deleted.
   !insertmacro FER474_STOP_SERVICE
   DetailPrint "FerrumIndexer: removing service"
   nsExec::Exec '"$SYSDIR\sc.exe" delete FerrumIndexer'
   Pop $0
+  ; FER-604: an upgrade keeps the setting (the new exe has the same path); a real uninstall
+  ; never leaves folders pointing at a deleted ferrum.exe.
+  ${If} $UpdateMode <> 1
+    !insertmacro FER604_RESTORE_EXPLORER
+  ${EndIf}
   ; Data is purged only on a real uninstall with "Delete the application data" checked, and only
   ; by the exe from a Program Files install.
   ${If} $DeleteAppDataCheckboxState = 1

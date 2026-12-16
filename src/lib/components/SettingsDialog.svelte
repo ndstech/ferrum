@@ -42,6 +42,11 @@
   import RecentSettingsSection from './RecentSettingsSection.svelte';
   import IndexerSettingsSection from './IndexerSettingsSection.svelte';
   import ArchiveSettingsSection from './ArchiveSettingsSection.svelte';
+  import {
+    setShellIntegration,
+    shellIntegrationStatus,
+    type ShellIntegrationStatus,
+  } from '../ipc/shellIntegration';
 
   let { onclose }: { onclose?: () => void } = $props();
 
@@ -188,6 +193,26 @@
 
   // FER-577: focus on open, Tab trap, focus return and the modalDepth gate come from
   // `use:dialog` (dialogKit.ts) instead of a hand-rolled copy.
+  // FER-604: Ferrum as the default file manager (HKCU folder verb, read back from the registry).
+  let shellStatus = $state<ShellIntegrationStatus>('off');
+  let shellBusy = $state(false);
+  let shellError = $state('');
+  onMount(() => {
+    void shellIntegrationStatus().then((s) => (shellStatus = s));
+  });
+  async function toggleShell(enabled: boolean): Promise<void> {
+    shellBusy = true;
+    shellError = '';
+    try {
+      shellStatus = await setShellIntegration(enabled);
+    } catch (e) {
+      shellError = String(e);
+      shellStatus = await shellIntegrationStatus();
+    } finally {
+      shellBusy = false;
+    }
+  }
+
   const dialogOpts = { onEscape: () => onclose?.() };
 
   const CONTROLS =
@@ -521,6 +546,30 @@
           checked={ui.showLinuxPlace}
           aria-label="Show Linux (WSL) in Places"
           onchange={(e) => (ui.showLinuxPlace = (e.currentTarget as HTMLInputElement).checked)}
+        />
+      </div>
+
+      <div class="rowSplit">
+        <div class="lbl">
+          <div class="name">Use Ferrum as the default file manager</div>
+          <div class="desc">
+            Folders opened from other apps and “Show in folder” (browser downloads, chat apps) open
+            in Ferrum. Control Panel and other system folders stay in Explorer. Turn off to give
+            folders back to Explorer; uninstalling Ferrum does that too.
+            {#if shellStatus === 'partial'}
+              <br />Only partly set, or set for another Ferrum copy: turn on again to repair.
+            {/if}
+            {#if shellError}<br /><span class="shellErr">{shellError}</span>{/if}
+          </div>
+        </div>
+        <input
+          class="switch"
+          type="checkbox"
+          role="switch"
+          checked={shellStatus === 'on'}
+          disabled={shellBusy || !isInTauri()}
+          aria-label="Use Ferrum as the default file manager"
+          onchange={(e) => void toggleShell((e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
@@ -1325,5 +1374,8 @@
       opacity: 1;
       transform: translate(-50%, -50%);
     }
+  }
+  .shellErr {
+    color: var(--red);
   }
 </style>

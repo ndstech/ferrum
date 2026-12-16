@@ -220,6 +220,9 @@ pub fn run_helper(
     ))
 }
 
+/// FER-604: the open pipe (`shell_integration::open_pipe`) uses the same current-user DACL.
+#[cfg(windows)]
+pub(crate) use win::{current_user_sid, pipe_sddl};
 #[cfg(windows)]
 pub use win::{eligibility, run_helper};
 
@@ -371,7 +374,7 @@ mod win {
     }
 
     /// String SID of the current process user (`S-1-5-21-…`).
-    fn current_user_sid() -> io::Result<String> {
+    pub(crate) fn current_user_sid() -> io::Result<String> {
         let mut token: HANDLE = std::ptr::null_mut();
         if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
             return Err(io::Error::last_os_error());

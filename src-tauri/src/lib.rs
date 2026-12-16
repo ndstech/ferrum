@@ -64,6 +64,7 @@ pub mod recycle_gate;
 pub mod rename_batch;
 pub mod search;
 pub mod selection_file;
+pub mod shell_integration;
 pub mod shell_open;
 pub mod startup_guard;
 pub mod sync_baseline;
@@ -98,6 +99,8 @@ pub fn run() {
         profile::report_invalid_override(name);
         std::process::exit(2);
     }
+    // FER-604: `ferrum.exe --open <folder>` from the shell goes to a running Ferrum when there is one.
+    let startup_open = shell_integration::early_forward();
     let mut context = tauri::generate_context!();
     // FER-457: a test profile also owns the WebView2 user-data folder (localStorage, caches). The config's
     // `dataDirectory` only accepts paths relative to the app local dir, so with a profile the config windows are
@@ -300,7 +303,11 @@ pub fn run() {
             automation::commands::automation_run_now,
             automation::commands::automation_stop_run,
             automation::commands::automation_recheck,
-            automation::commands::automation_retry
+            automation::commands::automation_retry,
+            shell_integration::shell_integration_status,
+            shell_integration::shell_integration_set,
+            shell_integration::shell_take_pending_opens,
+            shell_integration::shell_report_pane_folders
         ])
         .manage(media_protocol::MediaRegistry::new())
         .manage(hotlist::store::Store::new())
@@ -351,6 +358,7 @@ pub fn run() {
                     builder.build()?;
                 }
             }
+            shell_integration::setup(app.handle(), startup_open);
             if test_profile.is_some() {
                 eprintln!(
                     "ferrum: test profile active (FERRUM_PROFILE_DIR); real profile and AI key untouched"
@@ -457,6 +465,7 @@ pub fn run() {
             // Interrupted; the host role is released so another instance takes over at once.
             if let tauri::RunEvent::Exit = event {
                 window_state::save_now();
+                shell_integration::on_exit(app);
                 automation::commands::stop_host(app);
             }
         });
