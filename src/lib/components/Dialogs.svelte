@@ -19,6 +19,7 @@
   } from '../deleteResult';
   import { toast } from '../stores/toastStore.svelte';
   import { ops } from '../stores/opsStore.svelte';
+  import { revealQueueForTransfer } from '../transferQueue';
   import { baseName, jobs, type Job } from '../stores/jobsStore.svelte';
   import { tick, untrack } from 'svelte';
   import { formatLabel, runPack, type PackFormat } from '../packService';
@@ -462,6 +463,7 @@
         }
       }
       dialogs.close();
+      revealQueueForTransfer();
     } catch (e) {
       fail(e);
     }

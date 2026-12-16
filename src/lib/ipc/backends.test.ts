@@ -172,6 +172,7 @@ describe('prefs backend wrapper', () => {
       ...prefs,
       confirmBeforeDeleting: true,
       verifyAfterCopy: false,
+      openQueueOnTransfer: true,
       copyBufferKiB: 1024,
       copyThreads: 0,
       copySafeWrite: false,

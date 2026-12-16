@@ -135,6 +135,11 @@ describe('SettingsDialog file operations', () => {
 
     await fireEvent.click(screen.getByRole('switch', { name: 'Verify after copy' }));
     expect(prefs.fileOperations.verifyAfterCopy).toBe(true);
+    expect(prefs.fileOperations.openQueueOnTransfer).toBe(true);
+    await fireEvent.click(
+      screen.getByRole('switch', { name: 'Show queue when copying or moving' }),
+    );
+    expect(prefs.fileOperations.openQueueOnTransfer).toBe(false);
     await fireEvent.change(screen.getByRole('combobox', { name: 'When a file already exists' }), {
       target: { value: 'skip' },
     });
