@@ -1,14 +1,16 @@
 <script lang="ts">
   /**
-   * FER-608 hover preview. After the pointer rests on an image in the file list or grid for
-   * HOVER_PREVIEW_DELAY_MS, a large picture of it appears beside the pointer. Uses the same
-   * sources as the thumbnails: `ferrum-media` grants for raster images, the bounded inline
-   * queue for SVG. Videos have no frame source in the app, so they show nothing.
+   * FER-608 hover preview. After the pointer comes to rest on an image or video in the file list
+   * or grid for HOVER_PREVIEW_DELAY_MS, a large picture of it appears beside the pointer.
    *
-   * The popup never takes focus or selection, has pointer-events: none, and hides at once on
-   * any pointer press, key, wheel, scroll, drag, context menu, window blur, or when Quick View,
-   * the image viewer or a dialog or menu is open. A picture that arrives after the pointer has
-   * moved on is dropped.
+   * Sources: the same `ferrum-media` grants as the thumbnails (raster images, and videos for the
+   * frame), and the bounded inline queue for SVG. A video is never played: a muted element with
+   * no controls seeks to a frame near the start and is shown once that frame is decoded.
+   *
+   * The popup never takes focus or selection and has pointer-events: none. It hides at once on
+   * any button press, key, wheel, scroll, drag, context menu, window blur, or when Quick View,
+   * the image viewer or a dialog or menu is open. A result that arrives after the pointer has
+   * moved on is dropped, and its grant is revoked on its own scope only.
    */
   import { untrack } from 'svelte';
   import type { Row } from '../stores/paneStore.svelte';
@@ -23,6 +25,8 @@
     hoverPreviewKind,
     placeHoverPreview,
     type Box,
+    type HoverKind,
+    type Size,
   } from '../hoverPreview';
 
   let {
@@ -36,16 +40,21 @@
 
   // Fallback size for an SVG without intrinsic dimensions.
   const SVG_FALLBACK = 512;
+  // Video frame: one second in, or 10% of the length for a very short clip.
+  const FRAME_SECONDS = 1;
+  const FRAME_FRACTION = 0.1;
 
   let shownPath: string | null = null; // the item the pointer rests on (null = none)
   let timer: ReturnType<typeof setTimeout> | null = null;
   let seq = 0; // bumps on every hide: a result from an older request is dropped
   let pointer = { x: 0, y: 0 };
   let src = $state('');
+  let kind = $state<HoverKind | null>(null);
   let box = $state<Box | null>(null);
-  let granted = false;
-  let loadedId = 0;
-  const scope = newMediaScope('hover');
+  let videoEl = $state<HTMLVideoElement | null>(null);
+  let loadedId = 0; // id of the request whose result is on screen (0 = none)
+  let activeScope: string | null = null; // grant scope of the current request
+  let awaitingSeek = false;
   const svgQueue = createSvgThumbQueue('hover-svg', 1);
   let svgHandle: { cancel(): void } | null = null;
 
@@ -55,6 +64,21 @@
   );
   const byPath = $derived(new Map(rows.map((r) => [r.entry.path, r])));
 
+  /** Pause, detach and reset a media element, as MediaPlayer does on release. */
+  function release(m: HTMLMediaElement): void {
+    try {
+      m.pause();
+    } catch {
+      /* ignore */
+    }
+    m.removeAttribute('src');
+    try {
+      m.load();
+    } catch {
+      /* ignore */
+    }
+  }
+
   function hide(): void {
     if (timer !== null) clearTimeout(timer);
     timer = null;
@@ -62,19 +86,28 @@
     shownPath = null;
     svgHandle?.cancel();
     svgHandle = null;
-    if (granted) {
-      granted = false;
-      void mediaRevoke(scope);
+    if (videoEl) release(videoEl);
+    if (activeScope !== null) {
+      void mediaRevoke(activeScope);
+      activeScope = null;
     }
     src = '';
+    kind = null;
     box = null;
     loadedId = 0;
+    awaitingSeek = false;
   }
 
-  /** The pointer rests on `path` (a new item): restart the delay. */
+  /** The pointer rests on `path` (a new item): start the delay. */
   function start(path: string): void {
     hide();
     shownPath = path;
+    arm(path);
+  }
+
+  /** (Re)start the delay for `path`. Each move while it is pending restarts it. */
+  function arm(path: string): void {
+    if (timer !== null) clearTimeout(timer);
     timer = setTimeout(() => {
       timer = null;
       void show(path);
@@ -83,37 +116,87 @@
 
   async function show(path: string): Promise<void> {
     const row = byPath.get(path);
-    const kind = row ? hoverPreviewKind(row.entry.name, row.entry.isDir) : null;
-    if (!enabled || blocked || kind !== 'image' || shownPath !== path) return;
+    const k = row ? hoverPreviewKind(row.entry.name, row.entry.isDir) : null;
+    if (!enabled || blocked || !k || shownPath !== path) return;
     const id = ++seq;
+    // One scope per request: revoking it never touches a newer request's grant.
+    const scope = newMediaScope('hover');
+    activeScope = scope;
     let url: string | null;
-    if (SVG_EXT.test(path)) {
+    if (k === 'image' && SVG_EXT.test(path)) {
       const h = (svgHandle = svgQueue.request(path));
       url = await h.promise;
       if (svgHandle === h) svgHandle = null;
     } else {
-      granted = true;
       url = await mediaGrantOne(path, scope);
     }
-    // Dropped: the pointer moved on, a key/scroll/press hid the popup, or it was blocked.
-    if (id !== seq || shownPath !== path || !url) return;
+    if (id !== seq || shownPath !== path) {
+      // Late: the pointer moved on or the popup was hidden. Revoke only this request's grant.
+      void mediaRevoke(scope);
+      return;
+    }
+    if (!url) {
+      hide();
+      return;
+    }
     loadedId = id;
+    kind = k;
     src = url;
   }
 
-  /** The picture is decoded: place it beside the pointer, unless it went stale meanwhile. */
-  function onLoad(e: Event): void {
-    const img = e.currentTarget as HTMLImageElement;
-    if (loadedId === 0 || loadedId !== seq) return;
-    const natural = {
-      width: img.naturalWidth || SVG_FALLBACK,
-      height: img.naturalHeight || SVG_FALLBACK,
-    };
+  function isCurrent(): boolean {
+    return loadedId !== 0 && loadedId === seq;
+  }
+
+  /** Place the popup for a picture of `natural` size; hide when there is no room at all. */
+  function placeFor(natural: Size): void {
     box = placeHoverPreview(pointer, natural, {
       width: window.innerWidth,
       height: window.innerHeight,
     });
     if (!box) hide();
+  }
+
+  function onImageLoad(e: Event): void {
+    if (!isCurrent()) return;
+    const img = e.currentTarget as HTMLImageElement;
+    placeFor({
+      width: img.naturalWidth || SVG_FALLBACK,
+      height: img.naturalHeight || SVG_FALLBACK,
+    });
+  }
+
+  // Video: never played. Seek to a frame, then show it. No seek possible: show at loadeddata.
+  function onVideoMeta(e: Event): void {
+    if (!isCurrent()) return;
+    const v = e.currentTarget as HTMLVideoElement;
+    if (!(v.videoWidth > 0 && v.videoHeight > 0)) {
+      hide();
+      return;
+    }
+    const d = v.duration;
+    const at = Number.isFinite(d) && d > 0 ? Math.min(FRAME_SECONDS, d * FRAME_FRACTION) : 0;
+    awaitingSeek = at > 0;
+    if (awaitingSeek) v.currentTime = at;
+  }
+
+  function placeVideo(e: Event): void {
+    if (!isCurrent() || box) return;
+    const v = e.currentTarget as HTMLVideoElement;
+    if (!(v.videoWidth > 0 && v.videoHeight > 0)) {
+      hide();
+      return;
+    }
+    placeFor({ width: v.videoWidth, height: v.videoHeight });
+  }
+
+  function onVideoSeeked(e: Event): void {
+    awaitingSeek = false;
+    placeVideo(e);
+  }
+
+  function onVideoLoadedData(e: Event): void {
+    if (!awaitingSeek) placeVideo(e);
   }
 
   // Keep the popup in sync with the settings and with the windows that take over the screen.
@@ -127,20 +210,29 @@
     untrack(hide);
   });
 
-  // Pointer moves: a new item (re)starts the delay; leaving every item hides at once.
+  // Pointer moves: a new item starts the delay; moving inside the same item restarts a pending
+  // delay (the picture waits until the pointer rests); leaving every item hides at once.
   $effect(() => {
     const el = container;
     if (!el) return;
     const onMove = (e: PointerEvent) => {
       pointer = { x: e.clientX, y: e.clientY };
       if (!enabled) return;
+      if (e.buttons !== 0) {
+        hide(); // a press or drag in progress: no preview, and none is started
+        return;
+      }
       const cell = (e.target as Element | null)?.closest?.('[data-path]');
       const path = cell?.getAttribute('data-path') ?? null;
       if (path === null) {
         if (shownPath !== null) hide();
         return;
       }
-      if (path !== shownPath) start(path);
+      if (path !== shownPath) {
+        start(path);
+        return;
+      }
+      if (timer !== null) arm(path); // still at rest on the same item: keep waiting
     };
     el.addEventListener('pointermove', onMove);
     el.addEventListener('pointerleave', hide);
@@ -151,8 +243,8 @@
     };
   });
 
-  // Anything that is not pointer resting on an item hides the popup at once (capture phase,
-  // so it also sees events whose target is inside another window region).
+  // Anything that is not the pointer resting on an item hides the popup at once (capture phase,
+  // so it also sees events whose target is inside another region).
   $effect(() => {
     const events = [
       'pointerdown',
@@ -173,7 +265,27 @@
   });
 </script>
 
-{#if src}
+{#if src && kind === 'video'}
+  <!-- Muted, no controls, no autoplay: only a still frame is ever shown. -->
+  <video
+    bind:this={videoEl}
+    class="hoverPreview"
+    class:pending={!box}
+    {src}
+    muted
+    playsinline
+    preload="auto"
+    aria-hidden="true"
+    onloadedmetadata={onVideoMeta}
+    onloadeddata={onVideoLoadedData}
+    onseeked={onVideoSeeked}
+    onerror={hide}
+    style:left={box ? `${box.x}px` : undefined}
+    style:top={box ? `${box.y}px` : undefined}
+    style:width={box ? `${box.width}px` : undefined}
+    style:height={box ? `${box.height}px` : undefined}
+  ></video>
+{:else if src}
   <img
     class="hoverPreview"
     class:pending={!box}
@@ -181,7 +293,7 @@
     alt=""
     aria-hidden="true"
     draggable="false"
-    onload={onLoad}
+    onload={onImageLoad}
     onerror={hide}
     style:left={box ? `${box.x}px` : undefined}
     style:top={box ? `${box.y}px` : undefined}

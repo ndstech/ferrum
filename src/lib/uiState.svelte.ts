@@ -175,7 +175,7 @@ class UiState {
   diskUsageCacheWarnHours: number = $state(24);
   /** FER-491: address bar on its own full-width row above the pane toolbar. */
   addressOwnRow: boolean = $state(false);
-  /** FER-608: large picture of an image after the pointer rests on it (off by default). */
+  /** FER-608: large picture of an image or a video frame after the pointer rests on it (off by default). */
   hoverPreview: boolean = $state(false);
   /** FER-477a: folder sizes from the FerrumIndexer (High performance mode only). */
   indexerFolderSizes: boolean = $state(false);

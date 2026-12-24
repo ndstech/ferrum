@@ -519,9 +519,10 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Hover preview of images</div>
+          <div class="name">Hover preview of images and videos</div>
           <div class="desc">
-            Show a large picture of an image when the pointer rests on it in the list or grid
+            Show a large picture of an image, or a still frame of a video, when the pointer rests on
+            it
           </div>
         </div>
         <input
@@ -529,7 +530,7 @@
           type="checkbox"
           role="switch"
           checked={ui.hoverPreview}
-          aria-label="Hover preview of images"
+          aria-label="Hover preview of images and videos"
           onchange={(e) => (ui.hoverPreview = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>

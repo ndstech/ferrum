@@ -103,6 +103,7 @@ describe('hoverPreviewKind', () => {
     expect(hoverPreviewKind('photo.JPG', false)).toBe('image');
     expect(hoverPreviewKind('logo.svg', false)).toBe('image');
     expect(hoverPreviewKind('clip.MP4', false)).toBe('video');
+    expect(hoverPreviewKind('clip.ogv', false)).toBe('video');
   });
 
   it('rejects folders, even with an image-like name', () => {
@@ -112,6 +113,7 @@ describe('hoverPreviewKind', () => {
   it('rejects every other type', () => {
     expect(hoverPreviewKind('notes.txt', false)).toBeNull();
     expect(hoverPreviewKind('archive.zip', false)).toBeNull();
+    expect(hoverPreviewKind('clip.mkv', false)).toBeNull(); // not served by the protocol
     expect(hoverPreviewKind('noext', false)).toBeNull();
   });
 });

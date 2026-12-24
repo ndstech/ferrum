@@ -28,11 +28,12 @@ export const HOVER_PREVIEW_MARGIN = 8;
 export const HOVER_PREVIEW_MAX = 640;
 
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?|svg)$/i;
-const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv|avi|wmv)$/i;
+// Only extensions the ferrum-media protocol serves (media_protocol.rs served_mime).
+const VIDEO_EXT = /\.(mp4|m4v|mov|webm|ogv)$/i;
 
 export type HoverKind = 'image' | 'video';
 
-/** What the hover preview may show for an entry: images and videos only, never folders. */
+/** What the hover preview may show for an entry: images and videos, never folders. */
 export function hoverPreviewKind(name: string, isDir: boolean): HoverKind | null {
   if (isDir) return null;
   if (IMAGE_EXT.test(name)) return 'image';

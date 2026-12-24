@@ -135,7 +135,7 @@ export interface Prefs extends Partial<FileOperationPrefs> {
   diskUsageCacheWarnHours?: number;
   /** FER-491: address bar on its own full-width row (absent in old configs = false). */
   addressOwnRow?: boolean;
-  /** FER-608: hover preview of images in the list and grid (absent = false). */
+  /** FER-608: hover preview of images and videos in the list and grid (absent = false). */
   hoverPreview?: boolean;
   /** FER-477a: folder sizes from the FerrumIndexer in the Size column (absent = false). */
   indexerFolderSizes?: boolean;

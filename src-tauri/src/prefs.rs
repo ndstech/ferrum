@@ -57,7 +57,7 @@ pub struct Prefs {
     /// FER-491: address bar / breadcrumb on its own full-width row above the
     /// pane toolbar. Off by default (single compact row).
     pub address_own_row: bool,
-    /// FER-608: hover preview of images (large picture after the pointer rests on one).
+    /// FER-608: hover preview of images and videos (large picture or video frame after the pointer rests on one).
     /// Off by default; the webview owns the behaviour, this only stores the setting.
     pub hover_preview: bool,
     /// FER-477a: show folder sizes from the FerrumIndexer in the Size column
