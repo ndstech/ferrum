@@ -67,7 +67,7 @@ test.describe('Settings → Appearance', () => {
     await bootApp(page);
     const folder = page.locator('.row[data-path]', { hasText: 'archive-2025' }).first();
     await folder.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Open Terminal Here' }).click();
+    await page.getByRole('menuitem', { name: 'Open Terminal Here', exact: true }).click();
     // Browser mode has no Tauri backend: the shell store surfaces the
     // unsupported error as a dialog — proving menu → store → IPC wiring.
     await expect(page.getByText('desktop app')).toBeVisible();

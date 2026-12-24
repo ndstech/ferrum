@@ -160,6 +160,11 @@ fn ai_surface_has_no_path_to_shell_open_or_executable_execution() {
         "open_external",
         "openExternal",
         "launch_program",
+        // FER-607
+        "open_in_vscode",
+        "open_admin_terminal",
+        "commands.vscode",
+        "commands.adminPrompt",
         "execute",
         "run",
     ] {

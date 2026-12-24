@@ -318,12 +318,25 @@
       });
     }
     if (activePane()?.cursorEntry()) add('file.open'); // folder navigates, file opens externally (F2-25)
+    // FER-607: nothing on disk to hand out inside an archive or the Recent view.
+    const virtual = activePane()?.virtualLocation === true;
     if (r.entry.isDir) {
       items.push({
         label: 'Open Terminal Here',
         run: () => void shell.openTerminalAt(r.entry.path),
       });
+      items.push({
+        label: 'Open Terminal Here as Administrator',
+        disabled: virtual,
+        run: () => void shell.openAdminTerminalAt(r.entry.path),
+      });
     }
+    items.push({
+      label: 'Open in VS Code',
+      disabled: virtual,
+      run: () =>
+        void shell.openInVsCode(selected.has(r.entry.path) ? [...selected] : [r.entry.path]),
+    });
     if (!activePane()?.cursorEntry()?.isDir) {
       add('file.associate');
       add('file.comment');

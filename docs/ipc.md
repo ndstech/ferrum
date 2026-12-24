@@ -97,6 +97,19 @@ from other apps are copied into the pane under the cursor.
 - `isSymlink` marks the link itself (junctions on Windows included); recursion
   never follows links (decision D07).
 
+## Open in VS Code and administrator terminal (FER-607)
+
+| Command               | Payload                                 | Result |
+| --------------------- | --------------------------------------- | ------ |
+| `open_in_vscode`      | `{ paths: string[] }` (1 to 32 entries) | `void` |
+| `open_admin_terminal` | `{ cwd: string, program?: string }`     | `void` |
+
+`Code.exe` is looked up only in the per-user and Program Files install folders. The administrator
+terminal is `cmd.exe` or PowerShell from a machine-wide folder (never Windows Terminal), is
+confirmed in a native dialog raised by the backend, and is refused on network folders. A declined
+dialog or UAC prompt is `cancelled`. Neither command is reachable from the AI contract or from
+automation.
+
 ## Boundary validation
 
 `validate_path` rejects only structurally unusable input (empty, whitespace-only,

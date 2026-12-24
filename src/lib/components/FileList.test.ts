@@ -15,6 +15,7 @@ import {
 } from '../stores/columnsStore.svelte';
 import { ui } from '../uiState.svelte';
 import { prefs } from '../stores/prefsStore.svelte';
+import { shell } from '../stores/shellStore.svelte';
 
 vi.mock('../ipc/mutations', () => ({
   createEntry: vi.fn(),
@@ -271,6 +272,7 @@ describe('row context menu', () => {
     // F2-25: a file cursor offers the OS open plus the Associate With picker.
     expect(menuItemLabels()).toEqual([
       'Open with associated application',
+      'Open in VS Code',
       'Associate With…',
       'Edit Comment',
       'Add to chat',
@@ -845,6 +847,62 @@ describe('FileList column resize (FER-541)', () => {
       expect(columnsStore.widths.comment).toBe(320);
     } finally {
       globalThis.ResizeObserver = origRO;
+    }
+  });
+});
+
+// ── FER-607: Open in VS Code / administrator terminal in the row menu ────────
+
+describe('FER-607 row menu entries', () => {
+  const ADMIN = 'Open Terminal Here as Administrator';
+  const openShellMenu = async (path: string, over: Record<string, unknown> = {}) => {
+    const { container } = render(FileList, { rows: twoRows, viewportOverride: 520, ...over });
+    const row = Array.from(container.querySelectorAll('.row[data-path]')).find(
+      (el) => el.getAttribute('data-path') === path,
+    )!;
+    fireEvent.contextMenu(row);
+    await tick();
+  };
+  const spies = () => ({
+    vscode: vi.spyOn(shell, 'openInVsCode').mockResolvedValue(),
+    admin: vi.spyOn(shell, 'openAdminTerminalAt').mockResolvedValue(),
+  });
+  const entry = (label: string) => contextMenu.items.find((i) => 'label' in i && i.label === label);
+  const pick = (label: string) => {
+    const item = entry(label);
+    if (item && 'run' in item) item.run?.();
+  };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('offers both on a folder, next to Open Terminal Here, for that folder', async () => {
+    const { vscode, admin } = spies();
+    registerFakePane();
+    await openShellMenu('C:\\bench\\reports');
+    const labels = contextMenu.items.map((i) => ('label' in i ? i.label : ''));
+    const at = labels.indexOf('Open Terminal Here');
+    expect(labels.slice(at, at + 3)).toEqual(['Open Terminal Here', ADMIN, 'Open in VS Code']);
+    pick(ADMIN);
+    expect(admin).toHaveBeenCalledWith('C:\\bench\\reports');
+    pick('Open in VS Code');
+    expect(vscode).toHaveBeenCalledWith(['C:\\bench\\reports']);
+  });
+
+  it('passes every selected item to VS Code; files get no terminal entry', async () => {
+    const { vscode } = spies();
+    registerFakePane();
+    const selected = new Set(['C:\\bench\\notes.txt', 'C:\\bench\\reports']);
+    await openShellMenu('C:\\bench\\notes.txt', { selected });
+    expect(entry(ADMIN)).toBeUndefined();
+    pick('Open in VS Code');
+    expect(vscode).toHaveBeenCalledWith([...selected]);
+  });
+
+  it('disables both in a virtual location', async () => {
+    registerFakePane({ virtualLocation: true });
+    await openShellMenu('C:\\bench\\reports');
+    for (const label of [ADMIN, 'Open in VS Code']) {
+      expect(entry(label), label).toMatchObject({ disabled: true });
     }
   });
 });

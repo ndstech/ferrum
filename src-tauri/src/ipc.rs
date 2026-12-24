@@ -3691,6 +3691,33 @@ pub async fn open_terminal(cwd: String, program: Option<String>) -> Result<(), F
         .map_err(|e| FsError::new(crate::domain::ErrorCode::Io, e.to_string()))?
 }
 
+/// FER-607: open a terminal at `cwd` with administrator rights. The backend asks in a native
+/// dialog first; a declined dialog or UAC prompt is `cancelled`.
+#[tauri::command]
+pub async fn open_admin_terminal(
+    window: tauri::Window,
+    cwd: String,
+    program: Option<String>,
+) -> Result<(), FsError> {
+    validate_path(&cwd)?;
+    let pref = crate::shell_open::TerminalPref::parse(program.as_deref().unwrap_or("auto"));
+    let owner = window_hwnd(&window);
+    spawn_blocking(move || crate::open_in::open_admin_terminal(owner, &cwd, pref))
+        .await
+        .map_err(|e| FsError::new(crate::domain::ErrorCode::Io, e.to_string()))?
+}
+
+/// FER-607: open files and folders in VS Code (fixed install locations only).
+#[tauri::command]
+pub async fn open_in_vscode(paths: Vec<String>) -> Result<(), FsError> {
+    for path in &paths {
+        validate_path(path)?;
+    }
+    spawn_blocking(move || crate::open_in::open_in_vscode(&paths))
+        .await
+        .map_err(|e| FsError::new(crate::domain::ErrorCode::Io, e.to_string()))?
+}
+
 /// Open the OS "Associate With…" picker for one file (F2-25). The picker is
 /// the explicit user action; Ferrum never changes a system association on
 /// its own. Unsupported platforms report `unsupported`.

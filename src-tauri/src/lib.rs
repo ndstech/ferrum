@@ -50,6 +50,7 @@ pub mod move_engine;
 pub mod mutations;
 pub mod native_dialog;
 pub mod office_text;
+pub mod open_in;
 pub mod ops;
 pub mod path_guard;
 pub mod path_suggest;
@@ -245,6 +246,8 @@ pub fn run() {
             ipc::open_external,
             ipc::open_third_party_notices,
             ipc::open_terminal,
+            ipc::open_admin_terminal,
+            ipc::open_in_vscode,
             ipc::associate_with,
             ipc::print_file,
             ipc::comment_get,
