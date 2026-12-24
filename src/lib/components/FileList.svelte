@@ -321,12 +321,25 @@
     if (activePane()?.cursorEntry()) add('file.open'); // folder navigates, file opens externally (F2-25)
     // FER-605: nothing below acts on a device row except what the registry still enables.
     const device = isPortablePath(r.entry.path);
+    // FER-607: nothing on disk to hand out inside an archive, the Recent view or on a device.
+    const virtual = activePane()?.virtualLocation === true || device;
     if (r.entry.isDir && !device) {
       items.push({
         label: 'Open Terminal Here',
         run: () => void shell.openTerminalAt(r.entry.path),
       });
+      items.push({
+        label: 'Open Terminal Here as Administrator',
+        disabled: virtual,
+        run: () => void shell.openAdminTerminalAt(r.entry.path),
+      });
     }
+    items.push({
+      label: 'Open in VS Code',
+      disabled: virtual,
+      run: () =>
+        void shell.openInVsCode(selected.has(r.entry.path) ? [...selected] : [r.entry.path]),
+    });
     if (!activePane()?.cursorEntry()?.isDir) {
       add('file.associate');
       add('file.comment');
