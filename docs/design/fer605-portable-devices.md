@@ -1,0 +1,56 @@
+# FER-605: portable devices (MTP/WPD)
+
+Status: design by the Supervisor session, 2026-12-24.
+
+## Decision
+
+Phones and cameras are shown as a separate location type, not as fake disk paths.
+
+- Pane location: `mtp:\\<device>\<storage>\<folder>\...`. `<device>` is a short token the backend
+  assigns to a connected device. The display name is separate.
+- Only the new `portable_*` commands accept `mtp:` locations. Every existing filesystem command
+  keeps going through `path_guard`, which must refuse them. A feature that was not written for
+  devices therefore fails closed instead of touching the wrong path.
+- Object names come from the device and are untrusted. Two objects can share a name, so the backend
+  keeps the WPD object id per listed row and the frontend refers to rows by an opaque id.
+
+## Backend
+
+- Module `src-tauri/src/portable/`, with a `PortableBackend` trait: list devices, list a folder,
+  read an object, create an object, create a folder. A WPD implementation and an in-memory mock.
+- WPD COM objects live on one dedicated thread per device. Calls are queued to it, with a timeout
+  on the caller side so a hung phone cannot freeze the UI.
+- Listing is paged and can be cancelled.
+
+## Operations in this version
+
+| Operation | Behaviour |
+| --- | --- |
+| Browse | Name, size, date, type. Empty when the phone is locked, with a hint to unlock it. |
+| Copy to disk | Through the transfer queue with progress and cancel. |
+| Copy to device | Same queue. Existing name: Skip or Auto-Rename. |
+| Open | Copy to the session temp folder, then open under the existing `archive_open` rules. |
+
+Not in this version: delete, rename and move on the device, overwrite on the device, editing in
+place, sync, search, thumbnails, AI tools. Their commands are disabled in a device pane.
+
+## Copy to disk
+
+- Sanitise each name for Windows: separators, `..`, reserved names, control characters, trailing
+  dots and spaces, alternate data streams. The final path must stay inside the target folder.
+- Write to a temporary name in the target folder, check the size when the device reports one, then
+  rename without replacing. Conflicts use the existing Skip / Overwrite / Auto-Rename dialog.
+- Cancel, unplug or a full disk removes the temporary file and reports the item as failed.
+- Opened files carry a mark-of-the-web.
+
+## Unplug
+
+Device list refreshes on arrival and removal. A pane on a removed device shows "Device
+disconnected" and offers to go home. Running transfers fail with that reason and never hang.
+
+## Verification
+
+- Unit tests with the mock: listing, duplicate names, hostile names, cancel, unplug mid-transfer,
+  size mismatch, conflicts, and proof that existing commands refuse `mtp:` locations.
+- Manual test by the owner with a real Android phone.
+- Opus security review before merge.
