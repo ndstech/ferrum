@@ -140,13 +140,13 @@ describe('palette groups on empty query (FER-258)', () => {
     seed({ recent: [item('R1'), item('R2'), item('R3'), item('R4')] });
     seed({ frequent: [item('F1')] });
     await openPalette();
-    for (const name of ['Favorites', 'Recent', 'Frequent', 'Perintah']) {
+    for (const name of ['Favorites', 'Recent', 'Frequent', 'Commands']) {
       expect(screen.getByRole('group', { name })).toBeTruthy();
     }
     const recent = screen.getByRole('group', { name: 'Recent' });
     expect(recent.querySelectorAll('[role="option"]').length).toBe(3); // quota
     // no filter chips on an empty query
-    expect(screen.queryByRole('toolbar', { name: 'Filter hasil' })).toBeNull();
+    expect(screen.queryByRole('toolbar', { name: 'Filter results' })).toBeNull();
   });
 });
 
@@ -161,7 +161,7 @@ describe('mode chips (FER-258)', () => {
     await type('switch');
     await waitFor(() => expect(ipc.activitySearch).toHaveBeenCalledWith('switch', 'all', 8));
     await screen.findByText('Switchyard');
-    expect(screen.getByRole('toolbar', { name: 'Filter hasil' })).toBeTruthy();
+    expect(screen.getByRole('toolbar', { name: 'Filter results' })).toBeTruthy();
     expect(screen.getByText('Switch to other pane (Tab)')).toBeTruthy(); // command present in "Semua"
 
     await fireEvent.click(screen.getByRole('button', { name: 'File' }));
@@ -175,7 +175,7 @@ describe('mode chips (FER-258)', () => {
     expect(screen.queryByText('switch.txt')).toBeNull();
 
     ipc.activitySearch.mockClear();
-    await fireEvent.click(screen.getByRole('button', { name: 'Perintah' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Commands' }));
     await screen.findByText('Switch to other pane (Tab)');
     await new Promise((r) => setTimeout(r, 200));
     expect(ipc.activitySearch).not.toHaveBeenCalled(); // commands only: no history lookup
@@ -245,11 +245,11 @@ describe('match reasons (FER-254)', () => {
     await screen.findByRole('option', { name: /Reports/ });
     const sub = (re: RegExp) =>
       screen.getByRole('option', { name: re }).querySelector('.sub')?.textContent;
-    expect(sub(/Reports/)).toContain('Nama persis · Sering dibuka');
-    expect(sub(/Reprots/)).toContain('Nama mirip · Baru dibuka');
-    expect(sub(/Reprots/)).not.toContain('Workspace sama'); // at most two reasons
-    expect(sub(/Quarterly/)).toContain('Singkatan');
-    expect(sub(/Pinned/)).toContain('Favorit · Pernah diakses di Ferrum');
+    expect(sub(/Reports/)).toContain('Exact name · Often opened');
+    expect(sub(/Reprots/)).toContain('Similar name · Recently opened');
+    expect(sub(/Reprots/)).not.toContain('Same workspace'); // at most two reasons
+    expect(sub(/Quarterly/)).toContain('Abbreviation');
+    expect(sub(/Pinned/)).toContain('Favorite · Visited in Ferrum');
     expect(screen.getByRole('listbox')).toBeTruthy();
     expect(screen.getAllByRole('option').length).toBeGreaterThanOrEqual(4);
   });
@@ -264,8 +264,8 @@ describe('match reasons (FER-254)', () => {
     await screen.findByRole('option', { name: /Legacy/ });
     const sub = (re: RegExp) =>
       screen.getByRole('option', { name: re }).querySelector('.sub')?.textContent;
-    expect(sub(/Legacy/)).toContain('Nama mirip');
-    expect(sub(/Empty/)).toContain('Pernah diakses di Ferrum');
+    expect(sub(/Legacy/)).toContain('Similar name');
+    expect(sub(/Empty/)).toContain('Visited in Ferrum');
   });
 });
 
@@ -402,15 +402,15 @@ describe('keyboard, ARIA and partial results (FER-260)', () => {
     }
     const live = screen.getByRole('status');
     expect(live.getAttribute('aria-live')).toBe('polite');
-    expect(live.textContent).toMatch(/\d+ hasil/);
+    expect(live.textContent).toMatch(/\d+ results?/);
   });
 
   it('a stale history reply (null) is announced as partial and keeps commands usable', async () => {
     ipc.activitySearch.mockResolvedValue(null);
     await openPalette();
     await type('switch');
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('belum lengkap'));
-    expect(screen.getByRole('note').textContent).toContain('belum lengkap');
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('incomplete'));
+    expect(screen.getByRole('note').textContent).toContain('incomplete');
     expect(screen.getByText('Switch to other pane (Tab)')).toBeTruthy(); // command results still present
   });
 
@@ -418,7 +418,7 @@ describe('keyboard, ARIA and partial results (FER-260)', () => {
     ipc.activitySearch.mockResolvedValue(null);
     await openPalette();
     await type('qqzzxx');
-    await screen.findByText('Riwayat berubah — coba lagi.');
+    await screen.findByText('History changed — try again.');
   });
 });
 

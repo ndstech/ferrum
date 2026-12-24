@@ -140,7 +140,7 @@ describe('AddressBar', () => {
     });
     const { input } = await openBar();
     await type(input, 'C:\\Users\\pa');
-    expect(screen.getByRole('option').textContent).toContain('arsip');
+    expect(screen.getByRole('option').textContent).toContain('archive');
     await fireEvent.keyDown(input, { key: 'Tab' });
     expect(input.value).toBe('C:\\Users\\pack.zip');
   });
@@ -270,7 +270,7 @@ describe('AddressBar', () => {
     ipc.pathSuggest.mockResolvedValue(res([], { needsConfirm: true, host: 'fileserver' }));
     const { input } = await openBar();
     await type(input, '\\\\fileserver\\share\\a');
-    expect(document.body.textContent).toContain('Tekan Enter untuk menghubungi \\\\fileserver');
+    expect(document.body.textContent).toContain('Press Enter to contact \\\\fileserver');
     expect(screen.queryAllByRole('option')).toHaveLength(0);
   });
 

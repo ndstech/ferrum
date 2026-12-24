@@ -36,6 +36,38 @@ describe('catalog parity', () => {
   });
 });
 
+describe('English catalog', () => {
+  /** Common Indonesian words that are not also English words. */
+  const indonesian = new Set(
+    (
+      'ada adalah agar akan anda anggota antara arsip atau atur bagian bahasa baru batal belum ' +
+      'berhasil berhenti berikut berjalan berkas berubah bisa boleh buat buka butuh cari catat ' +
+      'coba dalam dan dapat dari daftar dengan di dibuka dilewati dipakai dipilih ditulis ekstrak ' +
+      'gagal ganti gunakan hanya hapus harus hasil hilang ikut ini itu izin jadi jangan jendela ' +
+      'jika juga kalau kami karena ke kecuali kembali kosong lagi lain lainnya langsung lanjutkan ' +
+      'lebih lengkap lepas lewat lihat masih maupun melalui memakai membuka memuat menyalin ' +
+      'menunggu mohon muat nama nonaktif oleh pada pakai paling pengaturan pengguna perlu pernah ' +
+      'pilih pindah pindahkan pulihkan punya riwayat salah salin sama sampai saat saja sebagai ' +
+      'sebelum sedang sehingga sekarang selalu selama selesai semua sendiri seperti sering ' +
+      'sesuai setelah setiap siap simpan sudah supaya tambah tampilkan tanpa tanya telah tempel ' +
+      'tentang tersedia tetap tidak tunggu tutup ubah ulang untuk urutkan yang ' +
+      'favorit membatalkan mencari mirip persis perintah singkatan tipe'
+    ).split(' '),
+  );
+
+  it('contains no Indonesian words', () => {
+    const found = Object.entries(en).flatMap(([key, message]) =>
+      forms(message as Message)
+        .join(' ')
+        .toLowerCase()
+        .split(/[^a-z]+/)
+        .filter((word) => indonesian.has(word))
+        .map((word) => `${key}: ${word}`),
+    );
+    expect(found).toEqual([]);
+  });
+});
+
 describe('language setting', () => {
   it('falls back to English for unknown values and sets the document language', () => {
     expect(normalizeLocale('id')).toBe('id');

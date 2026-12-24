@@ -201,7 +201,7 @@ describe('needsInput', () => {
     expect(jobs.needInputCount).toBe(1);
     expect(jobs.runningCount).toBe(1);
     expect(toast.message).toBe('Password diperlukan: big.zip (Alt+B)');
-    expect(toast.action?.label).toBe('Buka');
+    expect(toast.action?.label).toBe('Open');
     expect(open).not.toHaveBeenCalled();
 
     toast.runAction();

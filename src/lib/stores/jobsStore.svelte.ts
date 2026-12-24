@@ -423,7 +423,7 @@ class JobsStore {
 }
 
 function outcomeLabel(o: 'done' | 'failed' | 'canceled'): string {
-  return o === 'done' ? 'selesai' : o === 'failed' ? 'gagal' : 'dibatalkan';
+  return t(`job.outcome.${o}`);
 }
 
 export const jobs = new JobsStore();

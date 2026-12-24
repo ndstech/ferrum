@@ -67,11 +67,11 @@ describe('archive progress dialog', () => {
     render(Dialogs);
     openProgress();
     await tick();
-    await fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(ipc.cancel).toHaveBeenCalledWith('req-1');
     await tick();
-    expect(screen.getByText(/Membatalkan/)).toBeTruthy();
-    expect((screen.getByRole('button', { name: 'Batal' }) as HTMLButtonElement).disabled).toBe(
+    expect(screen.getByText(/Cancelling/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Cancel' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
   });
@@ -103,7 +103,7 @@ describe('archive progress dialog', () => {
     await tick();
     const bg = screen.getByRole('button', { name: 'Background' });
     expect(bg.getAttribute('data-mnemonic')).toBe('g');
-    expect(screen.getByRole('button', { name: 'Batal' }).getAttribute('data-mnemonic')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cancel' }).getAttribute('data-mnemonic')).toBeNull();
     await fireEvent.keyDown(screen.getByRole('dialog'), { key: 'g', code: 'KeyG', altKey: true });
     expect(dialogs.current).toBeNull();
     expect(jobs.list[0]?.docked).toBe(true);
@@ -142,11 +142,11 @@ describe('password dialog', () => {
     dialogs.open({
       kind: 'password',
       archivePath: 'C:\\a\\enc.zip',
-      message: 'Password salah. Coba lagi.',
+      message: 'Wrong password. Try again.',
       retry,
     });
     await tick();
-    expect(screen.getByRole('alert').textContent).toContain('Password salah');
+    expect(screen.getByRole('alert').textContent).toContain('Wrong password');
     const input = screen.getByPlaceholderText('Archive password') as HTMLInputElement;
     expect(input.type).toBe('password');
     expect(input.getAttribute('autocomplete')).toBe('off');
@@ -190,7 +190,7 @@ describe('cancel is not shown as an error', () => {
     render(Dialogs);
     dialogs.open({
       kind: 'testReport',
-      title: 'Test archive dibatalkan',
+      title: 'Archive test cancelled',
       reports: [
         {
           archivePath: 'x.zip',
@@ -198,12 +198,12 @@ describe('cancel is not shown as an error', () => {
           passed: 0,
           total: 0,
           failures: [],
-          note: 'Dibatalkan saat diuji.',
+          note: 'Cancelled while being tested.',
         },
       ],
     });
     await tick();
-    expect(screen.getAllByText('Dibatalkan').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Cancelled').length).toBeGreaterThan(0);
     expect(screen.queryByText(/Gagal/)).toBeNull();
     expect(screen.queryByRole('alert')).toBeNull();
   });
@@ -253,9 +253,9 @@ describe('multipart dialog', () => {
       },
     });
     await tick();
-    expect(screen.getByText(/Ini bagian 2 dari arsip multipart/)).toBeTruthy();
+    expect(screen.getByText(/This is part 2 of a multipart archive/)).toBeTruthy();
     expect(screen.getByText('x.part1.rar')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Buka bagian pertama' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Open first part' })).toBeTruthy();
   });
 
   it('a missing first part has no open button and says it is not in the folder', async () => {
@@ -272,8 +272,8 @@ describe('multipart dialog', () => {
       },
     });
     await tick();
-    expect(screen.queryByRole('button', { name: 'Buka bagian pertama' })).toBeNull();
-    expect(screen.getByText(/tidak ditemukan di folder/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open first part' })).toBeNull();
+    expect(screen.getByText(/was not found in this folder/)).toBeTruthy();
   });
 
   it('a first part with gaps lists the missing volumes and refuses to continue', async () => {
@@ -284,10 +284,10 @@ describe('multipart dialog', () => {
       info: { kind: 'missing', missing: ['x.part2.rar', 'x.part4.rar'] },
     });
     await tick();
-    expect(screen.getByText(/Bagian arsip multipart hilang/)).toBeTruthy();
+    expect(screen.getByText(/A part of the multipart archive is missing/)).toBeTruthy();
     expect(screen.getByText('x.part2.rar')).toBeTruthy();
     expect(screen.getByText('x.part4.rar')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Buka bagian pertama' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Open first part' })).toBeNull();
   });
 });
 
@@ -315,13 +315,13 @@ describe('FER-55: error per item and extract summary', () => {
     });
     await tick();
     const modal = screen.getByRole('dialog');
-    expect(modal.textContent).toContain('Ekstrak selesai');
-    expect(modal.textContent).toContain('Ditulis: 12 berkas');
-    expect(modal.textContent).toContain('Dilewati: 3 berkas');
-    expect(modal.textContent).toContain('Dinamai ulang: 2 berkas');
+    expect(modal.textContent).toContain('Extraction finished');
+    expect(modal.textContent).toContain('Written: 12 files');
+    expect(modal.textContent).toContain('Skipped: 3 files');
+    expect(modal.textContent).toContain('Renamed: 2 files');
     expect(modal.textContent).toContain('D:\\output');
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Tutup' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     await tick();
     expect(dialogs.current).toBeNull();
   });
@@ -344,7 +344,7 @@ describe('FER-55: error per item and extract summary', () => {
     });
     await tick();
     const modal = screen.getByRole('dialog');
-    expect(modal.textContent).toContain('8 ditulis');
-    expect(modal.textContent).toContain('2 dilewati');
+    expect(modal.textContent).toContain('8 written');
+    expect(modal.textContent).toContain('2 skipped');
   });
 });

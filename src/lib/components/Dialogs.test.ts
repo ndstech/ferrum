@@ -531,25 +531,25 @@ describe('FER-460: fast scan offer dialog', () => {
   it('offers fast + regular scan; the checkbox rides along with the choice', async () => {
     const choose = open();
     await tick();
-    expect(document.querySelector('[role="dialog"] h2')?.textContent).toContain('Scan lebih cepat');
+    expect(document.querySelector('[role="dialog"] h2')?.textContent).toContain('Scan faster');
     const box = document.querySelector(
       '[role="dialog"] input[type="checkbox"]',
     ) as HTMLInputElement;
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     await tick();
-    fireEvent.click(button('Scan biasa'));
+    fireEvent.click(button('Normal scan'));
     expect(choose).toHaveBeenCalledWith('normal', true);
   });
 
   it('Scan cepat needs an explicit click; a bare Enter is the safe regular scan (L7)', async () => {
     const choose = open();
     await tick();
-    await vi.waitFor(() => expect(document.activeElement?.textContent).toContain('Scan biasa'));
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toContain('Normal scan'));
     fireEvent.keyDown(document.querySelector('[role="dialog"]') as HTMLElement, { key: 'Enter' });
     expect(choose).toHaveBeenLastCalledWith('normal', false);
     // Enter on a focused button is left to that button (not intercepted).
-    const fast = button('Scan cepat');
+    const fast = button('Fast scan (admin)');
     const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     fast.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(false);

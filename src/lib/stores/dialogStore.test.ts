@@ -669,7 +669,7 @@ describe('FER-79 cancel and progress for extract', () => {
     job.reject(cancelledError());
     await flush();
     expect(dialogs.current).toMatchObject({ kind: 'error', title: 'Unpack' });
-    expect((dialogs.current as { message: string }).message).toContain('Dibatalkan');
+    expect((dialogs.current as { message: string }).message).toContain('Cancelled');
     // Only one cancel request even if cancel is asked for again.
     dialogs.cancelArchiveJob();
     expect(archiveCancelMock).toHaveBeenCalledTimes(1);
@@ -812,7 +812,7 @@ describe('FER-73 password in Test Archive and unpack', () => {
     await flush();
     d = dialogs.current as PasswordDialog;
     expect(d.kind).toBe('password');
-    expect(d.message).toMatch(/salah atau data terenkripsi rusak/i);
+    expect(d.message).toMatch(/wrong password or damaged encrypted data/i);
     await d.retry('right');
     await flush();
     expect(archiveTestMock.mock.calls.map((c) => c[1])).toEqual([undefined, 'wrong', 'right']);
@@ -896,7 +896,7 @@ describe('FER-73 password in Test Archive and unpack', () => {
     await flush();
     const d = dialogs.current as PasswordDialog;
     expect(d.kind).toBe('password');
-    expect(d.message).toMatch(/salah/i);
+    expect(d.message).toMatch(/wrong password/i);
     // ZIP reports a wrong password exactly, so no "or damaged data" hedge.
     expect(d.message).not.toMatch(/rusak/i);
     await d.retry('fixed');
@@ -940,7 +940,7 @@ describe('FER-79 cancel in Test Archive', () => {
       reports: { status: string; archivePath: string }[];
     };
     expect(d.kind).toBe('testReport');
-    expect(d.title).toMatch(/dibatalkan/i);
+    expect(d.title).toMatch(/cancelled/i);
     expect(d.reports.map((r) => r.status)).toEqual(['cancelled', 'cancelled', 'cancelled']);
   });
 
@@ -1076,7 +1076,7 @@ describe('FER-55: error per item and destination refresh', () => {
 
     expect(dialogs.current).toMatchObject({ kind: 'error', title: 'Unpack' });
     const msg = (dialogs.current as { message: string }).message;
-    expect(msg).toContain('Gagal di: data/assets/icon.png');
+    expect(msg).toContain('Failed at: data/assets/icon.png');
     expect(msg).toContain('Write failed: disk full');
   });
 
@@ -1143,7 +1143,7 @@ describe('FER-55: error per item and destination refresh', () => {
 
     expect(dialogs.current).toMatchObject({ kind: 'error', title: 'Unpack' });
     const msg = (dialogs.current as { message: string }).message;
-    expect(msg).toContain('Gagal di: data/assets/icon.png');
+    expect(msg).toContain('Failed at: data/assets/icon.png');
     expect(msg).toContain('Duplicate archive member');
   });
 
@@ -1164,10 +1164,10 @@ describe('FER-55: error per item and destination refresh', () => {
 
     expect(dialogs.current).toMatchObject({ kind: 'error', title: 'Unpack' });
     const msg = (dialogs.current as { message: string }).message;
-    expect(msg).toContain('Gagal di: data/evil\\u{202E}name\\n.png');
+    expect(msg).toContain('Failed at: data/evil\\u{202E}name\\n.png');
     expect(msg).not.toContain('\u202E');
     const lines = msg.split('\n');
-    expect(lines[0]).toBe('Gagal di: data/evil\\u{202E}name\\n.png');
+    expect(lines[0]).toBe('Failed at: data/evil\\u{202E}name\\n.png');
     expect(lines[1]).toBe('Duplicate archive member');
   });
 

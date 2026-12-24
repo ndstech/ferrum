@@ -892,7 +892,7 @@
   ondragover={onDragOver}
   ondragleave={onDragLeave}
   ondrop={onDrop}
-  aria-label={paneId === 0 ? 'Left pane' : 'Right pane'}
+  aria-label={t(paneId === 0 ? 'pane.left' : 'pane.right')}
 >
   <div class="topLine"></div>
   <div class="filesMode">
@@ -950,7 +950,9 @@
       loading={branchActive ? branch.isSettling(paneId) : store.loading}
       errorText={branchActive
         ? (branch.stateFor(paneId)?.error?.message ?? undefined)
-        : store.error?.message}
+        : store.error
+          ? errorText(store.error)
+          : undefined}
       sortKey={effSort.key}
       sortDir={effSort.dir}
       onsort={setSort}
@@ -964,7 +966,7 @@
     />
     {#if branchActive && branch.isLoading(paneId)}
       <button type="button" class="branchCancel" onclick={() => branch.cancel(paneId)}>
-        Cancel
+        {t('common.cancel')}
       </button>
     {/if}
     <PaneStatusBar
@@ -992,8 +994,8 @@
           <rect x="8" y="8" width="12" height="12" rx="2" />
           <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
         </svg>
-        <span>{dropMove ? 'Move' : 'Copy'} {dropItems} items</span>
-        {#if !dropMove}<span class="dropHint">· hold ⇧ to move</span>{/if}
+        <span>{t(dropMove ? 'drag.move' : 'drag.copy', { count: dropItems })}</span>
+        {#if !dropMove}<span class="dropHint">{t('drag.holdHint')}</span>{/if}
       </div>
     </div>
   {/if}

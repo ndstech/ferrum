@@ -167,7 +167,7 @@ test.describe('Keyboard B3 and Recent commands', () => {
     await page.keyboard.press('Control+k');
     await expect(palette()).toBeVisible();
     await page.getByRole('combobox').fill('re');
-    const chips = palette().getByRole('toolbar', { name: 'Filter hasil' }).getByRole('button');
+    const chips = palette().getByRole('toolbar', { name: 'Filter results' }).getByRole('button');
     await page.keyboard.press('Tab');
     await expect(chips.first()).toBeFocused();
     await page.keyboard.press('ArrowRight');

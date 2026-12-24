@@ -22,7 +22,7 @@ describe('FER-513: shell open UI error mapping', () => {
       const mapped = mapShellError(err);
       expect(mapped).toEqual({
         kind: 'toast',
-        message: 'Konfirmasi lain masih terbuka',
+        message: 'Another confirmation is still open',
       });
     });
 
@@ -66,7 +66,7 @@ describe('FER-513: shell open UI error mapping', () => {
       const toastSpy = vi.spyOn(toast, 'show');
       const err = new FsError({ code: 'busy', message: 'Busy' });
       handleShellError('Open', err);
-      expect(toastSpy).toHaveBeenCalledWith('Konfirmasi lain masih terbuka');
+      expect(toastSpy).toHaveBeenCalledWith('Another confirmation is still open');
       expect(dialogs.current).toBeNull();
       toastSpy.mockRestore();
     });

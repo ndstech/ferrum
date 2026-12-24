@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type MessageKey } from '../i18n/index.svelte';
   import Icon from './Icon.svelte';
   import CopyControls from './CopyControls.svelte';
   import Mnemonic from './Mnemonic.svelte';
@@ -17,13 +18,13 @@
   import type { OperationId, OperationProgress } from '../ipc/types';
   import { SvelteSet } from 'svelte/reactivity';
 
-  const stateLabel: Record<string, string> = {
-    queued: 'Queued',
-    running: 'Running',
-    paused: 'Paused',
-    completed: 'Completed',
-    failed: 'Failed',
-    cancelled: 'Cancelled',
+  const stateLabel: Record<string, MessageKey> = {
+    queued: 'queue.state.queued',
+    running: 'queue.state.running',
+    paused: 'queue.state.paused',
+    completed: 'queue.state.completed',
+    failed: 'queue.state.failed',
+    cancelled: 'queue.state.cancelled',
   };
 
   // No pause/resume control: engines expose no safe checkpoints (D14) —
@@ -34,21 +35,21 @@
       (o) => o.state === 'completed' || o.state === 'failed' || o.state === 'cancelled',
     ) || jobs.hasFinished,
   );
-  const jobState: Record<Job['state'], string> = {
-    running: 'Running',
-    needsInput: 'Needs your input',
-    queued: 'Waiting (same folder)',
-    cancelling: 'Cancelling…',
-    done: 'Completed',
-    failed: 'Failed',
-    canceled: 'Cancelled',
+  const jobState: Record<Job['state'], MessageKey> = {
+    running: 'queue.job.running',
+    needsInput: 'queue.job.needsInput',
+    queued: 'queue.job.queued',
+    cancelling: 'queue.job.cancelling',
+    done: 'queue.job.done',
+    failed: 'queue.job.failed',
+    canceled: 'queue.job.canceled',
   };
-  const kindLabel: Record<Job['kind'], string> = {
-    pack: 'Pack',
-    extract: 'Extract',
-    test: 'Test archive',
-    verify: 'Verify',
-    delete: 'Delete',
+  const kindLabel: Record<Job['kind'], MessageKey> = {
+    pack: 'queue.kind.pack',
+    extract: 'queue.kind.extract',
+    test: 'queue.kind.test',
+    verify: 'queue.kind.verify',
+    delete: 'queue.kind.delete',
   };
 
   /** FER-578: the row's main action - answer a held prompt, or read a finished job's result.
@@ -139,11 +140,11 @@
     }
     // Arrows walk the job cards (they are not tab stops, only the first control is).
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
-    const t = e.target;
-    if (t instanceof HTMLElement && t.closest('select,input,textarea')) return;
+    const target = e.target;
+    if (target instanceof HTMLElement && target.closest('select,input,textarea')) return;
     const jobs = Array.from((e.currentTarget as HTMLElement).querySelectorAll<HTMLElement>('.job'));
     if (jobs.length === 0) return;
-    const at = jobs.findIndex((j) => j === t || j.contains(t as Node));
+    const at = jobs.findIndex((j) => j === target || j.contains(target as Node));
     e.preventDefault();
     const next =
       e.key === 'Home'
@@ -164,7 +165,7 @@
       class="panel"
       role="dialog"
       aria-modal={ops.panelPassive ? 'false' : 'true'}
-      aria-label="Background Transfer Manager"
+      aria-label={t('queue.title')}
       tabindex="-1"
       use:grab
       use:dialog={makeDialogOpts()}
@@ -172,7 +173,7 @@
     >
       <header>
         <Icon name="queue" size={15} />
-        <span class="title">Background Transfer Manager</span>
+        <span class="title">{t('queue.title')}</span>
         {#if hasFinished}
           <button
             class="ghost"
@@ -181,16 +182,16 @@
               void ops.clearFinished();
             }}
           >
-            <Mnemonic label="Clear &history" />
+            <Mnemonic label={t('queue.clear')} />
           </button>
         {/if}
-        <button class="icon" title="Collapse" onclick={() => (ops.panelOpen = false)}>
+        <button class="icon" title={t('queue.collapse')} onclick={() => (ops.panelOpen = false)}>
           <Icon name="close" size={11} />
         </button>
       </header>
 
       {#if jobs.docked.length > 0}
-        <div class="sectionLabel">Background jobs</div>
+        <div class="sectionLabel">{t('queue.jobs')}</div>
         <div class="list" data-testid="jobs-list">
           {#each jobs.docked as job (job.id)}
             {@const pct = jobPercent(job)}
@@ -205,7 +206,7 @@
             >
               <div class="row1">
                 <span class="kind"
-                  >{kindLabel[job.kind]}{job.position ? ` (${job.position})` : ''}</span
+                  >{t(kindLabel[job.kind])}{job.position ? ` (${job.position})` : ''}</span
                 >
                 <span class="name mono" title={job.subject}>{job.subject}</span>
                 <span class="pct mono">{pct === null ? '' : `${pct}%`}</span>
@@ -213,7 +214,7 @@
               <div
                 class="bar"
                 role="progressbar"
-                aria-label={`${kindLabel[job.kind]} progress`}
+                aria-label={t('queue.progress', { name: t(kindLabel[job.kind]) })}
                 aria-valuemin="0"
                 aria-valuemax="100"
                 aria-valuenow={pct ?? undefined}
@@ -235,18 +236,18 @@
                 <div class="jobSummary" class:errorText={job.state === 'failed'}>{job.summary}</div>
               {/if}
               <div class="row2">
-                <span>{jobState[job.state]}</span>
+                <span>{t(jobState[job.state])}</span>
                 <span class="rowActions">
                   {#if job.state === 'needsInput'}
                     <button class="ghost" onclick={() => void jobPrimary(job)}>
-                      {job.prompt?.label ?? 'Respond'}…
+                      {job.prompt?.label ?? t('queue.respond')}…
                     </button>
                   {/if}
                   {#if isJobActive(job)}
                     <button
                       class="ghost danger"
                       disabled={job.state === 'cancelling'}
-                      onclick={() => jobs.cancel(job)}>Cancel</button
+                      onclick={() => jobs.cancel(job)}>{t('common.cancel')}</button
                     >
                   {:else}
                     {#if job.result}
@@ -254,7 +255,9 @@
                         {job.result.label}
                       </button>
                     {/if}
-                    <button class="ghost" onclick={() => void dismissJob(job)}>Dismiss</button>
+                    <button class="ghost" onclick={() => void dismissJob(job)}
+                      >{t('queue.dismiss')}</button
+                    >
                   {/if}
                 </span>
               </div>
@@ -262,15 +265,15 @@
           {/each}
         </div>
         {#if ops.all.length > 0}
-          <div class="sectionLabel">Transfers</div>
+          <div class="sectionLabel">{t('queue.transfers')}</div>
         {/if}
       {/if}
 
       {#if ops.all.length === 0 && jobs.docked.length === 0}
         <div class="empty">
-          <p>No transfers.</p>
+          <p>{t('queue.empty')}</p>
           <button class="ghost" onclick={() => void ops.enqueueDummy(1500)}>
-            Run 1.5s test job
+            {t('queue.dummy')}
           </button>
         </div>
       {:else if ops.all.length > 0}
@@ -278,7 +281,7 @@
           {#each view.active as op (op.operationId)}
             <div class="job" tabindex="-1">
               <div class="row1">
-                <span class="kind">{op.kind}</span>
+                <span class="kind">{t(`queue.op.${op.kind}`)}</span>
                 <span class="name mono">{detailLine(op)}</span>
                 <span class="pct mono">{Math.round(pctOf(op))}%</span>
               </div>
@@ -287,44 +290,46 @@
                 <CopyControls control={ops.copyControlOf(op.operationId)!} />
               {/if}
               <div class="row2">
-                <span>{stateLabel[op.state]}</span>
+                <span>{t(stateLabel[op.state])}</span>
                 <button class="ghost danger" onclick={() => void ops.cancel(op.operationId)}>
-                  Cancel
+                  {t('common.cancel')}
                 </button>
               </div>
             </div>
           {/each}
           {#if view.active.length > 0 && view.history.length > 0}
-            <div class="sectionLabel">History</div>
+            <div class="sectionLabel">{t('queue.history')}</div>
           {/if}
           {#each view.history as op (op.operationId)}
             <div class="job done" tabindex="-1">
               <div class="row1">
-                <span class="kind">{op.kind}</span>
+                <span class="kind">{t(`queue.op.${op.kind}`)}</span>
                 <span class="name mono">{detailLine(op)}</span>
                 <span class="pct mono"
                   >{op.state === 'failed'
-                    ? 'failed'
+                    ? t('queue.failedShort')
                     : op.state === 'cancelled'
-                      ? 'stopped'
+                      ? t('queue.stoppedShort')
                       : '100%'}</span
                 >
               </div>
               <div class="bar"><div class="fill" style:width="100%"></div></div>
               <div class="row2">
                 <span>
-                  {stateLabel[op.state]}{#if durationMsOf(op) !== null}
+                  {t(stateLabel[op.state])}{#if durationMsOf(op) !== null}
                     · {formatDuration(durationMsOf(op)!)}
                   {/if}
                 </span>
                 <span class="rowActions">
                   {#if failureCount(op) > 0}
                     <button class="ghost" onclick={() => toggleDetail(op.operationId)}>
-                      {expanded.has(op.operationId) ? 'Hide' : 'Details'} ({failureCount(op)})
+                      {expanded.has(op.operationId) ? t('queue.hide') : t('queue.details')} ({failureCount(
+                        op,
+                      )})
                     </button>
                   {/if}
                   {#if isRetryable(op)}
-                    <button class="ghost" onclick={() => retry(op)}>Retry</button>
+                    <button class="ghost" onclick={() => retry(op)}>{t('queue.retry')}</button>
                   {/if}
                 </span>
               </div>

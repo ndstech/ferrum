@@ -230,7 +230,7 @@ describe('cross-pane drag & drop', () => {
     await tick();
     const overlay = overlayOf(right);
     expect(overlay).toBeTruthy();
-    expect(overlay?.textContent).toContain('Copy 1 items');
+    expect(overlay?.textContent).toContain('Copy 1 item');
     expect(overlay?.textContent).toContain('· hold ⇧ to move');
 
     fireEvent(sectionOf(right), dragEvent('drop', dt));
@@ -267,7 +267,7 @@ describe('cross-pane drag & drop', () => {
     fireEvent(sectionOf(right), dragEvent('dragover', dt, true));
     await tick();
     const overlay = overlayOf(right);
-    expect(overlay?.textContent).toContain('Move 1 items');
+    expect(overlay?.textContent).toContain('Move 1 item');
     expect(overlay?.textContent).not.toContain('hold ⇧');
 
     fireEvent(sectionOf(right), dragEvent('drop', dt, true));

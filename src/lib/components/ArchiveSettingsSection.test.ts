@@ -56,7 +56,7 @@ afterEach(() => {
 describe('FER-505/511: ArchiveSettingsSection component', () => {
   it('renders section and disclaimer text', () => {
     const { getByText } = render(ArchiveSettingsSection);
-    expect(getByText(/Ferrum tidak menyertakan WinRAR/i)).toBeTruthy();
+    expect(getByText(/Ferrum does not include WinRAR/i)).toBeTruthy();
   });
 
   it('Cari otomatis fills the draft input only — nothing is stored', async () => {
@@ -84,7 +84,7 @@ describe('FER-505/511: ArchiveSettingsSection component', () => {
     await tick();
 
     const status = getByTestId('rar-probe-status');
-    expect(status.textContent).toContain('tidak ditemukan di lokasi standar');
+    expect(status.textContent).toContain('was not found in the standard');
   });
 
   it('"Pakai path ini" calls archive_rar_tool_set_path — never save_prefs', async () => {
@@ -104,7 +104,7 @@ describe('FER-505/511: ArchiveSettingsSection component', () => {
     // FER-511: the path never travels through save_prefs or the prefs store flush.
     expect(prefsMocks.savePrefs).not.toHaveBeenCalled();
     expect(prefsMocks.flush).not.toHaveBeenCalled();
-    expect(getByTestId('rar-probe-status').textContent).toContain('Path tersimpan');
+    expect(getByTestId('rar-probe-status').textContent).toContain('Path saved');
   });
 
   it('cancelling the native dialog shows that nothing was stored', async () => {
@@ -132,7 +132,7 @@ describe('FER-505/511: ArchiveSettingsSection component', () => {
     archiveMocks.archiveRarToolStatus.mockResolvedValue(statusState('unconfirmed'));
     const { getByTestId } = render(ArchiveSettingsSection);
     await vi.waitFor(() =>
-      expect(getByTestId('rar-status').textContent).toContain('BELUM dikonfirmasi'),
+      expect(getByTestId('rar-status').textContent).toContain('NOT confirmed'),
     );
 
     // The stored-but-unconfirmed path may not be probed either (the backend would refuse).
@@ -143,7 +143,7 @@ describe('FER-505/511: ArchiveSettingsSection component', () => {
     archiveMocks.archiveRarToolStatus.mockResolvedValue(statusState('changed'));
     const { getByTestId } = render(ArchiveSettingsSection);
     await vi.waitFor(() =>
-      expect(getByTestId('rar-status').textContent).toContain('berubah sejak dikonfirmasi'),
+      expect(getByTestId('rar-status').textContent).toContain('changed since it was confirmed'),
     );
   });
 
@@ -203,7 +203,7 @@ describe('FER-505/511: ArchiveSettingsSection component', () => {
       expect((getByTestId('rar-exe-path-input') as HTMLInputElement).value).toBe(READY.path),
     );
     expect(getByTestId('rar-status-path').textContent).toBe(READY.path);
-    expect(getByTestId('rar-status').textContent).toContain('siap digunakan');
+    expect(getByTestId('rar-status').textContent).toContain('ready to use');
   });
 
   it('FER-514: a stored path does not overwrite what the user is typing', async () => {

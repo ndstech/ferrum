@@ -96,6 +96,20 @@ describe.each(LOCALES)('access letters (%s)', (locale) => {
     expect(duplicates(letters)).toEqual([]);
   });
 
+  it('properties and queue buttons: unique per stage', () => {
+    setLocale(locale);
+    const stages: MessageKey[][] = [
+      ['props.readOnlyBox', 'props.hiddenBox', 'props.reviewButton'],
+      ['props.back', 'props.apply'],
+      ['queue.clear'],
+    ];
+    for (const keys of stages) {
+      const letters = keys.map((k) => mnemonicKey(t(k))!);
+      expect(letters.every(Boolean)).toBe(true);
+      expect(duplicates(letters)).toEqual([]);
+    }
+  });
+
   it.each(kinds)('$kind dialog: unique', async (dialog) => {
     setLocale(locale);
     render(Dialogs);

@@ -170,7 +170,7 @@ test.describe('hotlist in the command palette (FER-481)', () => {
 
   test('typo "hotlsit" finds the Directory Hotlist command first (FER-485)', async ({ page }) => {
     await page.keyboard.type('hotlsit');
-    const first = page.getByRole('group', { name: 'Perintah' }).getByRole('option').first();
+    const first = page.getByRole('group', { name: 'Commands' }).getByRole('option').first();
     await expect(first).toContainText('Directory Hotlist');
   });
 });

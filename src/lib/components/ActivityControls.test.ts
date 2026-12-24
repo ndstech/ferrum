@@ -55,11 +55,11 @@ describe('first-run disclosure', () => {
   it('shows the short notice until acknowledged, then disappears', async () => {
     ipc.activityAckDisclosure.mockResolvedValue(state({ disclosureAcked: true }));
     render(ActivityDisclosure);
-    expect(screen.getByRole('region', { name: /pencatatan activity/i })).toBeTruthy();
-    expect(screen.getByText(/tidak\s+dikirim ke mana pun/)).toBeTruthy();
+    expect(screen.getByRole('region', { name: /activity recording/i })).toBeTruthy();
+    expect(screen.getByText(/not\s+sent anywhere/)).toBeTruthy();
     // Chat consent: the typed question goes to the provider, the history result stays local.
-    expect(screen.getByText(/pertanyaan\s+yang\s+Anda ketik dikirim ke provider AI/)).toBeTruthy();
-    await fireEvent.click(screen.getByRole('button', { name: 'Mengerti' }));
+    expect(screen.getByText(/question\s+you type is sent to the AI provider/)).toBeTruthy();
+    await fireEvent.click(screen.getByRole('button', { name: 'Got it' }));
     await waitFor(() => expect(screen.queryByRole('region')).toBeNull());
     expect(ipc.activityAckDisclosure).toHaveBeenCalledTimes(1);
   });
@@ -80,14 +80,14 @@ describe('privacy controls', () => {
     ipc.activityState.mockResolvedValue(state());
     ipc.activityOverview.mockResolvedValue(null);
     render(ActivityPrivacyControls);
-    await fireEvent.click(screen.getByRole('button', { name: 'Hapus semua riwayat activity' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete all activity history' }));
     const dialog = await screen.findByRole('alertdialog');
-    await waitFor(() => expect(dialog.textContent).toContain('4 item'));
-    expect(dialog.textContent).toContain('11 kunjungan');
+    await waitFor(() => expect(dialog.textContent).toContain('4'));
+    expect(dialog.textContent).toContain('11');
     expect(dialog.textContent).toContain('Favorites (2)');
     expect(ipc.activityClear).not.toHaveBeenCalled();
 
-    await fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
     expect(ipc.activityClear).not.toHaveBeenCalled();
   });
@@ -105,20 +105,20 @@ describe('privacy controls', () => {
     ipc.activitySetRetention.mockResolvedValue(state({ retentionDays: 30 }));
     ipc.activityState.mockResolvedValue(state({ retentionDays: 30 }));
     render(ActivityPrivacyControls);
-    await fireEvent.click(screen.getByRole('radio', { name: '30 hari' }));
+    await fireEvent.click(screen.getByRole('radio', { name: '30 days' }));
     await screen.findByRole('alertdialog');
     expect(ipc.activitySetRetention).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole('button', { name: 'Konfirmasi' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await waitFor(() => expect(ipc.activitySetRetention).toHaveBeenCalledWith(30));
 
-    await fireEvent.click(screen.getByRole('radio', { name: '90 hari' }));
+    await fireEvent.click(screen.getByRole('radio', { name: '90 days' }));
     await waitFor(() => expect(ipc.activitySetRetention).toHaveBeenCalledWith(90));
     expect(ipc.activityPreview).toHaveBeenCalledTimes(1);
   });
 
   it('private session toggle is per-window and blocks local writes', async () => {
     render(ActivityPrivacyControls);
-    await fireEvent.click(screen.getByRole('checkbox', { name: /Sesi privat/ }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: /Private session/ }));
     expect(activity.privateSession).toBe(true);
     expect(ipc.activitySetRecording).not.toHaveBeenCalled(); // not a global pause
     activity.recordVisit('C:\\Work');

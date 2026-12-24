@@ -160,7 +160,7 @@ describe('Pack dialog submit', () => {
 
     // Now progress dialog is active:
     expect(dialogs.current).toMatchObject({ kind: 'archiveProgress', title: 'Pack' });
-    const batalBtn = getByRole('button', { name: 'Batal' });
+    const batalBtn = getByRole('button', { name: 'Cancel' });
     expect(batalBtn).toBeTruthy();
 
     await fireEvent.click(batalBtn);
@@ -190,7 +190,7 @@ describe('Pack dialog submit', () => {
     await tick();
 
     expect(dialogs.current).toMatchObject({ kind: 'archiveProgress' });
-    await fireEvent.click(getByRole('button', { name: 'Batal' }));
+    await fireEvent.click(getByRole('button', { name: 'Cancel' }));
     await tick();
     expect(cancelCalled).toBe(true);
     await vi.waitFor(() => expect(dialogs.current).toBeNull());
@@ -224,7 +224,7 @@ describe('Pack dialog submit', () => {
     await vi.waitFor(() => expect(jobs.docked[0]?.state).toBe('done'));
     expect(dialogs.current).toMatchObject({ kind: 'mkdir' });
     expect(refresh).toHaveBeenCalled();
-    expect(toast.message).toContain('Pack selesai');
+    expect(toast.message).toContain('Pack finished');
   });
 
   it('a docked pack that fails keeps the error in the dock; "Lihat galat" reopens Pack', async () => {

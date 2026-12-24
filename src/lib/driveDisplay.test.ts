@@ -41,9 +41,9 @@ describe('driveDisplay', () => {
     expect(driveStatusText(base)).toBe('25.0 GB free of 100 GB');
     expect(usedPercent(base)).toBe(75);
     const none = { ...base, status: 'noMedia' as const, freeBytes: 0, totalBytes: 0 };
-    expect(driveStatusText(none)).toBe('tidak ada media');
+    expect(driveStatusText(none)).toBe('no media');
     expect(usedPercent(none)).toBe(0);
-    expect(driveStatusText({ ...base, status: 'unavailable' })).toBe('tidak tersedia');
+    expect(driveStatusText({ ...base, status: 'unavailable' })).toBe('unavailable');
   });
 
   it('puts file system, serial and label in the tooltip', () => {

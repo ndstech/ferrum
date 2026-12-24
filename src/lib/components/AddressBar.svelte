@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
+  import { errorText } from '../i18n/errors';
   import { tick, untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { activity } from '../stores/activityStore.svelte';
@@ -181,7 +183,7 @@
     } catch (e) {
       if (id !== reqId) return;
       items = [];
-      message = e instanceof FsError ? e.message : 'Could not read suggestions';
+      message = e instanceof FsError ? errorText(e) : t('address.readFail');
     }
   }
 
@@ -220,7 +222,7 @@
       }
     } catch (e) {
       if (id !== reqId) return;
-      message = e instanceof FsError ? e.message : 'Cannot open that location';
+      message = e instanceof FsError ? errorText(e) : t('address.openFail');
     } finally {
       busy = false;
     }
@@ -412,7 +414,7 @@
         bind:value={text}
         class="addrInput"
         role="combobox"
-        aria-label="Address"
+        aria-label={t('address.label')}
         aria-expanded={showList}
         aria-controls={showList ? `ab-list-${uid}` : undefined}
         aria-autocomplete="list"
@@ -431,7 +433,7 @@
           class="list"
           id="ab-list-{uid}"
           role="listbox"
-          aria-label="Folder suggestions"
+          aria-label={t('address.suggestions')}
           style:left="{dropLeft}px"
         >
           {#each rows as row, i (row.id)}
@@ -470,24 +472,34 @@
                   {/each}
                 {/if}
               </span>
-              {#if row.link}<span class="tag" aria-hidden="true">link</span>{/if}
-              {#if row.kind === 'archive'}<span class="tag" aria-hidden="true">arsip</span>{/if}
-              {#if row.kind === 'recent'}<span class="tag" aria-hidden="true">recent</span>{/if}
-              {#if i === hintIndex}<span class="hint" aria-hidden="true">Tab lengkapi</span>{/if}
+              {#if row.link}<span class="tag" aria-hidden="true">{t('address.tag.link')}</span>{/if}
+              {#if row.kind === 'archive'}<span class="tag" aria-hidden="true"
+                  >{t('address.tag.archive')}</span
+                >{/if}
+              {#if row.kind === 'recent'}<span class="tag" aria-hidden="true"
+                  >{t('address.tag.recent')}</span
+                >{/if}
+              {#if i === hintIndex}<span class="hint" aria-hidden="true"
+                  >{t('address.complete')}</span
+                >{/if}
             </li>
           {/each}
         </ul>
       {/if}
       {#if confirmHost && !message}
-        <div class="note" role="status">Tekan Enter untuk menghubungi \\{confirmHost}</div>
+        <div class="note" role="status">
+          {t('address.contact', { host: '\\\\' + confirmHost })}
+        </div>
       {/if}
-      <div class="sr" role="status">{showList ? `${rows.length} saran` : ''}</div>
+      <div class="sr" role="status">
+        {showList ? t('address.count', { count: rows.length }) : ''}
+      </div>
       {#if message}
         <div class="msg" id="ab-msg-{uid}" role="alert">{message}</div>
       {/if}
     </div>
   {:else}
-    <nav class="crumbs" aria-label="Path" title={path} bind:this={navEl}>
+    <nav class="crumbs" aria-label={t('address.path')} title={path} bind:this={navEl}>
       {#each segs as s, k (k)}
         {#if s.t === 'sep'}
           <Icon name="chevRight" size={12} class="sep" />
@@ -495,8 +507,8 @@
           <button
             class="more cb"
             type="button"
-            title="Hidden folders"
-            aria-label="Hidden folders"
+            title={t('address.hidden')}
+            aria-label={t('address.hidden')}
             aria-haspopup="menu"
             aria-expanded={moreOpen}
             bind:this={moreBtn}
@@ -531,8 +543,8 @@
       <button
         class="empty"
         type="button"
-        title="Edit path (Alt+D)"
-        aria-label="Edit path"
+        title={t('address.editTitle')}
+        aria-label={t('address.edit')}
         onclick={open}
       ></button>
     </nav>
@@ -541,7 +553,7 @@
     <div
       class="menu"
       role="menu"
-      aria-label="Hidden folders"
+      aria-label={t('address.hidden')}
       tabindex="-1"
       style:left="{menuLeft}px"
       bind:this={menuEl}
@@ -566,7 +578,7 @@
     <button
       class="hot"
       type="button"
-      title="Directory Hotlist (Ctrl+D)"
+      title={t('address.hotlist')}
       aria-haspopup="menu"
       onclick={onhotlist}
     >

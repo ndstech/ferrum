@@ -77,8 +77,8 @@ describe('copy controls in the progress panel', () => {
     render(OpsPanel);
     await tick();
     expect(screen.getByTestId('copy-threads').textContent).toBe('4');
-    expect((screen.getByLabelText('Otomatis') as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByLabelText('Prioritas copy') as HTMLSelectElement).value).toBe('normal');
+    expect((screen.getByLabelText('Automatic') as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByLabelText('Copy priority') as HTMLSelectElement).value).toBe('normal');
     expect(screen.getByTestId('copy-hint').textContent).toContain('SSD');
   });
 
@@ -92,21 +92,21 @@ describe('copy controls in the progress panel', () => {
       }),
     );
     render(OpsPanel);
-    await fireEvent.click(screen.getByLabelText('Tambah thread'));
+    await fireEvent.click(screen.getByLabelText('More threads'));
     expect(adjustMock).toHaveBeenLastCalledWith('op_1', { kind: 'up' });
     await vi.waitFor(() => expect(screen.getByTestId('copy-threads').textContent).toBe('5'));
-    expect((screen.getByLabelText('Otomatis') as HTMLInputElement).checked).toBe(false);
-    await fireEvent.click(screen.getByLabelText('Kurangi thread'));
+    expect((screen.getByLabelText('Automatic') as HTMLInputElement).checked).toBe(false);
+    await fireEvent.click(screen.getByLabelText('Fewer threads'));
     expect(adjustMock).toHaveBeenLastCalledWith('op_1', { kind: 'down' });
     await vi.waitFor(() => expect(screen.getByTestId('copy-threads').textContent).toBe('3'));
-    expect(screen.getByTestId('copy-hint').textContent).toContain('4 aktif dari 3');
+    expect(screen.getByTestId('copy-hint').textContent).toContain('4 active of 3');
   });
 
   it('changing priority and toggling Otomatis send the matching change', async () => {
     ops.applyCopyControl(control({ auto: false }));
     adjustMock.mockImplementation(async () => control({ auto: false, priority: 'background' }));
     render(OpsPanel);
-    await fireEvent.change(screen.getByLabelText('Prioritas copy'), {
+    await fireEvent.change(screen.getByLabelText('Copy priority'), {
       target: { value: 'background' },
     });
     expect(adjustMock).toHaveBeenLastCalledWith('op_1', {
@@ -114,29 +114,29 @@ describe('copy controls in the progress panel', () => {
       priority: 'background',
     });
     await vi.waitFor(() =>
-      expect((screen.getByLabelText('Prioritas copy') as HTMLSelectElement).value).toBe(
+      expect((screen.getByLabelText('Copy priority') as HTMLSelectElement).value).toBe(
         'background',
       ),
     );
-    await fireEvent.click(screen.getByLabelText('Otomatis'));
+    await fireEvent.click(screen.getByLabelText('Automatic'));
     expect(adjustMock).toHaveBeenLastCalledWith('op_1', { kind: 'auto', enabled: true });
   });
 
   it('disables [-] at one thread and [+] at sixteen', async () => {
     ops.applyCopyControl(control({ threads: 1, auto: false }));
     render(OpsPanel);
-    expect((screen.getByLabelText('Kurangi thread') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('Fewer threads') as HTMLButtonElement).disabled).toBe(true);
     cleanup();
     ops.applyCopyControl(control({ threads: 16, auto: false }));
     render(OpsPanel);
-    expect((screen.getByLabelText('Tambah thread') as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByLabelText('More threads') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it('a job that ended loses its controls (rejected adjust or running=false event)', async () => {
     ops.applyCopyControl(control());
     adjustMock.mockRejectedValue(new Error('No running copy job'));
     render(OpsPanel);
-    await fireEvent.click(screen.getByLabelText('Tambah thread'));
+    await fireEvent.click(screen.getByLabelText('More threads'));
     await vi.waitFor(() => expect(screen.queryByLabelText('Kontrol thread copy')).toBeNull());
     ops.applyCopyControl(control());
     ops.applyCopyControl(control({ running: false }));

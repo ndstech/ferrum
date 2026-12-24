@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type MessageKey } from '../i18n/index.svelte';
   import { tick } from 'svelte';
   import Icon from './Icon.svelte';
   import AddressBar from './AddressBar.svelte';
@@ -66,13 +67,15 @@
   }
 
   // --- View: one button that opens a List / Details / Grid menu ---
-  type ViewItem = { label: string; mode: 'details' | 'grid'; icon: string; disabled?: boolean };
+  type ViewItem = { label: MessageKey; mode: 'details' | 'grid'; icon: string; disabled?: boolean };
   const VIEW_ITEMS: ViewItem[] = [
-    { label: 'List', mode: 'details', icon: 'viewList', disabled: true },
-    { label: 'Details', mode: 'details', icon: 'viewDetails' },
-    { label: 'Grid', mode: 'grid', icon: 'viewGrid' },
+    { label: 'toolbar.view.list', mode: 'details', icon: 'viewList', disabled: true },
+    { label: 'toolbar.view.details', mode: 'details', icon: 'viewDetails' },
+    { label: 'toolbar.view.grid', mode: 'grid', icon: 'viewGrid' },
   ];
-  const viewLabel = $derived(view.mode === 'grid' ? 'Grid' : 'Details');
+  const viewLabel = $derived(
+    t(view.mode === 'grid' ? 'toolbar.view.grid' : 'toolbar.view.details'),
+  );
   let viewOpen = $state(false);
   let viewWrap = $state<HTMLDivElement | undefined>();
 
@@ -141,16 +144,16 @@
 
 {#snippet filterBox()}
   {#if filterExpanded}
-    <label class="filter" title="Filter">
+    <label class="filter" title={t('toolbar.filter')}>
       <Icon name="filter" size={12} />
       <input
         bind:this={filterInput}
         value={filterValue}
-        aria-label="Filter"
+        aria-label={t('toolbar.filter')}
         oninput={(e) => onfilter?.((e.currentTarget as HTMLInputElement).value)}
         onkeydown={onFilterKey}
         onblur={onFilterBlur}
-        placeholder="Filter"
+        placeholder={t('toolbar.filter')}
         spellcheck="false"
       />
     </label>
@@ -158,8 +161,8 @@
     <button
       class="ib filterBtn"
       type="button"
-      title="Filter"
-      aria-label="Filter"
+      title={t('toolbar.filter')}
+      aria-label={t('toolbar.filter')}
       aria-expanded="false"
       onclick={openFilter}
     >
@@ -173,8 +176,8 @@
     <button
       class="ib viewBtn"
       type="button"
-      title="View: {viewLabel}"
-      aria-label="View: {viewLabel}"
+      title={t('toolbar.viewCurrent', { name: viewLabel })}
+      aria-label={t('toolbar.viewCurrent', { name: viewLabel })}
       aria-haspopup="menu"
       aria-expanded={viewOpen}
       onclick={() => (viewOpen ? closeView(false) : void openView())}
@@ -196,7 +199,7 @@
       <div
         class="menu"
         role="menu"
-        aria-label="View"
+        aria-label={t('toolbar.view')}
         tabindex="-1"
         onkeydown={onViewMenuKey}
         onfocusout={onViewFocusOut}
@@ -208,11 +211,11 @@
             role="menuitemradio"
             aria-checked={!it.disabled && view.mode === it.mode}
             disabled={it.disabled}
-            title={it.disabled ? 'List view is not available yet' : undefined}
+            title={it.disabled ? t('toolbar.listUnavailable') : undefined}
             onclick={() => pickView(it.mode)}
           >
             <Icon name={it.icon} size={13} />
-            <span>{it.label}</span>
+            <span>{t(it.label)}</span>
           </button>
         {/each}
       </div>
@@ -227,8 +230,8 @@
     <button
       class="ib duBtn"
       type="button"
-      title="Disk usage (Alt+Shift+D)"
-      aria-label="Disk usage"
+      title={t('toolbar.diskUsageTitle')}
+      aria-label={t('toolbar.diskUsage')}
       onclick={onDiskUsage}
     >
       <Icon name="disk" size={14} />
@@ -238,13 +241,21 @@
 
 {#snippet nav()}
   <div class="nav">
-    <button class="ib" title="Back" aria-label="Back" disabled={!canBack} onclick={onback}
-      ><Icon name="chevLeft" size={15} /></button
+    <button
+      class="ib"
+      title={t('toolbar.back')}
+      aria-label={t('toolbar.back')}
+      disabled={!canBack}
+      onclick={onback}><Icon name="chevLeft" size={15} /></button
     >
-    <button class="ib" title="Forward" aria-label="Forward" disabled={!canFwd} onclick={onforward}
-      ><Icon name="chevRight" size={15} /></button
+    <button
+      class="ib"
+      title={t('toolbar.forward')}
+      aria-label={t('toolbar.forward')}
+      disabled={!canFwd}
+      onclick={onforward}><Icon name="chevRight" size={15} /></button
     >
-    <button class="ib" title="Parent folder" aria-label="Parent folder" onclick={onup}
+    <button class="ib" title={t('toolbar.parent')} aria-label={t('toolbar.parent')} onclick={onup}
       ><Icon name="up" size={15} /></button
     >
   </div>

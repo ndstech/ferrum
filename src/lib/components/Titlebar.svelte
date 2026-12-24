@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   import { onMount } from 'svelte';
   import { getCurrentWindow } from '@tauri-apps/api/window';
   import Icon from './Icon.svelte';
@@ -100,7 +101,7 @@
     <button
       class="iconBtn"
       class:active={ui.sidebarOpen}
-      title="Sidebar"
+      title={t('titlebar.sidebar')}
       onclick={() => (ui.sidebarOpen = !ui.sidebarOpen)}
     >
       <Icon name="sidebar" />
@@ -112,11 +113,11 @@
 
   <button
     class="paletteBox"
-    title="Search files or run a command (Ctrl+K)"
+    title={t('titlebar.searchTitle')}
     onclick={() => modalDepth() === 0 && (ui.paletteOpen = true)}
   >
     <Icon name="search" size={14} />
-    <span class="paletteText">Search files or run a command</span>
+    <span class="paletteText">{t('titlebar.search')}</span>
     <span class="mono kbd">Ctrl K</span>
   </button>
 
@@ -124,7 +125,7 @@
     <button
       class="iconBtn"
       class:active={ops.panelOpen}
-      title="Operations"
+      title={t('titlebar.operations')}
       onclick={() => {
         void ops.start();
         ops.togglePanel();
@@ -138,8 +139,8 @@
     <button
       class="iconBtn"
       class:active={aiChatHost.open}
-      title="AI assistant (Ctrl+Shift+A)"
-      aria-label="AI assistant"
+      title={t('titlebar.aiTitle')}
+      aria-label={t('titlebar.ai')}
       aria-pressed={aiChatHost.open}
       onclick={() => aiChatHost.toggle()}
     >
@@ -147,13 +148,13 @@
     </button>
     <button
       class="iconBtn"
-      title="Activity"
-      aria-label="Activity"
+      title={t('titlebar.activity')}
+      aria-label={t('titlebar.activity')}
       onclick={() => (ui.activityOpen = true)}
     >
       <Icon name="clock" />
     </button>
-    <button class="iconBtn" title="Settings (Ctrl+,)" onclick={() => (ui.settingsOpen = true)}>
+    <button class="iconBtn" title={t('titlebar.settings')} onclick={() => (ui.settingsOpen = true)}>
       <svg
         width="16"
         height="16"
@@ -173,8 +174,8 @@
     </button>
     <button
       class="iconBtn"
-      title={ui.theme === 'dark' ? 'Switch to light' : 'Switch to dark'}
-      aria-label={ui.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+      title={t(ui.theme === 'dark' ? 'titlebar.toLight' : 'titlebar.toDark')}
+      aria-label={t(ui.theme === 'dark' ? 'titlebar.toLightTheme' : 'titlebar.toDarkTheme')}
       onclick={() => {
         ui.toggleTheme();
         ui.applyToDocument();
@@ -183,14 +184,14 @@
       <Icon name={ui.theme === 'dark' ? 'moon' : 'sun'} />
     </button>
     <div class="winControls">
-      <button title="Minimize" onclick={minimize}
+      <button title={t('titlebar.minimize')} onclick={minimize}
         ><svg width="10" height="10" viewBox="0 0 10 10"
           ><path d="M0 5h10" stroke="currentColor" /></svg
         ></button
       >
       <button
-        title={maximized ? 'Restore' : 'Maximize'}
-        aria-label={maximized ? 'Restore' : 'Maximize'}
+        title={t(maximized ? 'titlebar.restore' : 'titlebar.maximize')}
+        aria-label={t(maximized ? 'titlebar.restore' : 'titlebar.maximize')}
         onclick={toggleMaximize}
       >
         {#if maximized}
@@ -204,7 +205,7 @@
           >
         {/if}
       </button>
-      <button class="closeBtn" title="Close" onclick={close}
+      <button class="closeBtn" title={t('common.close')} onclick={close}
         ><svg width="10" height="10" viewBox="0 0 10 10"
           ><path d="M0 0l10 10M10 0L0 10" stroke="currentColor" /></svg
         ></button

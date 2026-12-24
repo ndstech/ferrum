@@ -1,7 +1,7 @@
 <script lang="ts">
   import FileIcon from './FileIcon.svelte';
   import ContextMenu from './ContextMenu.svelte';
-  import { t } from '../i18n/index.svelte';
+  import { t, type MessageKey } from '../i18n/index.svelte';
   import { errorText as describeError } from '../i18n/errors';
   import type { Row } from '../stores/paneStore.svelte';
   import { rangeToShow, visibleRange } from '../virtual';
@@ -478,13 +478,14 @@
     {#each layout.columns as c (c.id)}
       {#if c.id === 'name'}
         <button class="hName" onclick={() => onsort?.('name')}>
-          Name <span class="arrow">{sortKey === 'name' ? (sortDir === 1 ? '↑' : '↓') : ''}</span>
+          {t('column.name')}
+          <span class="arrow">{sortKey === 'name' ? (sortDir === 1 ? '↑' : '↓') : ''}</span>
         </button>
       {:else if c.id === 'comment'}
         <div class="hComment" bind:this={commentHeadEl}>
-          <span>Comment</span>
+          <span>{t('column.comment')}</span>
           <ColumnResizeHandle
-            label="Resize Comment column"
+            label={t('column.resize', { name: t('column.comment') })}
             value={effectiveColWidth('comment')}
             min={FILE_LIST_COLUMN_MINS.comment}
             max={FILE_LIST_COLUMN_MAX}
@@ -521,13 +522,13 @@
             {#if c.id === 'size'}
               <span class="arrow">{sortKey === 'size' ? (sortDir === 1 ? '↑' : '↓') : ''}</span>
             {/if}
-            {c.label}
+            {t(`column.${c.id}` as MessageKey)}
             {#if c.id !== 'size'}
               <span class="arrow">{sortKey === c.id ? (sortDir === 1 ? '↑' : '↓') : ''}</span>
             {/if}
           </button>
           <ColumnResizeHandle
-            label={`Resize ${c.label} column`}
+            label={t('column.resize', { name: t(`column.${c.id}` as MessageKey) })}
             value={effectiveColWidth(c.id as ResizableColumnId)}
             min={FILE_LIST_COLUMN_MINS[c.id as ResizableColumnId]}
             max={FILE_LIST_COLUMN_MAX}
@@ -543,7 +544,8 @@
     {/each}
   {:else}
     <button class="hName" onclick={() => onsort?.('name')}>
-      Name <span class="arrow">{sortKey === 'name' ? (sortDir === 1 ? '↑' : '↓') : ''}</span>
+      {t('column.name')}
+      <span class="arrow">{sortKey === 'name' ? (sortDir === 1 ? '↑' : '↓') : ''}</span>
     </button>
   {/if}
 </div>
@@ -569,7 +571,7 @@
     }
   }}
   role="grid"
-  aria-label="File list"
+  aria-label={t('list.label')}
   aria-rowcount={total}
   aria-busy={loading}
   onscroll={() => {
@@ -579,11 +581,11 @@
 >
   {#if errorText}
     <div class="state" role="alert">
-      <div class="stateTitle">Can't open this folder</div>
+      <div class="stateTitle">{t('list.cannotOpen')}</div>
       <div class="stateText">{errorText}</div>
     </div>
   {:else if loading}
-    <div class="state"><div class="stateText">Loading…</div></div>
+    <div class="state"><div class="stateText">{t('common.loading')}</div></div>
   {:else if view.mode === 'grid'}
     <FileGrid {rows} {selected} {cursor} {onrowclick} {onrowactivate} {onup} {filesDraggable} />
   {:else if thumbnails}
@@ -610,7 +612,7 @@
             role="row"
             aria-rowindex={1}
             onclick={() => onup?.()}
-            title="Parent folder"
+            title={t('toolbar.parent')}
             style:grid-template-columns={layout ? layout.gridTemplate : undefined}
           >
             <div class="name">
@@ -676,7 +678,7 @@
                         onkeydown={renameKeydown}
                         onblur={() => void commitRename()}
                         spellcheck="false"
-                        aria-label="Rename {r.entry.name}"
+                        aria-label={t('list.renameEntry', { name: r.entry.name })}
                       />
                     {:else}
                       <span class="nameText"
@@ -706,7 +708,7 @@
                     onkeydown={renameKeydown}
                     onblur={() => void commitRename()}
                     spellcheck="false"
-                    aria-label="Rename {r.entry.name}"
+                    aria-label={t('list.renameEntry', { name: r.entry.name })}
                   />
                 {:else}
                   <span class="nameText"
