@@ -157,6 +157,7 @@ describe('prefsStore — paneSplit (FER-406)', () => {
       diskUsageCacheWarnHours: 24,
       addressOwnRow: false,
       hoverPreview: false,
+      language: 'en',
       checkForUpdates: true,
       indexerFolderSizes: false,
       syncJournalSkip: false,

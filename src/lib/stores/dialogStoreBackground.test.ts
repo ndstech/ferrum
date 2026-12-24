@@ -109,7 +109,7 @@ describe('Esc / Background on a running extract', () => {
     expect(dialogs.current).toBeNull();
     expect(jobs.docked).toHaveLength(1);
     expect(jobs.docked[0]).toMatchObject({ kind: 'extract', state: 'running', docked: true });
-    expect(toast.message).toContain('latar belakang');
+    expect(toast.message).toContain('in the background');
     run.resolve();
     await flush();
   });
@@ -165,8 +165,8 @@ describe('Esc / Background on a running extract', () => {
     expect(dialogs.current).toBeNull();
     const job = jobs.docked[0]!;
     expect(job.state).toBe('done');
-    expect(job.summary).toBe('Ekstrak selesai: 2 ditulis, 1 dilewati');
-    expect(toast.message).toBe('Ekstrak selesai: 2 ditulis, 1 dilewati');
+    expect(job.summary).toBe('Extraction finished: 2 written, 1 skipped');
+    expect(toast.message).toBe('Extraction finished: 2 written, 1 skipped');
     expect(jobs.runningCount).toBe(0);
 
     jobs.openResult(job);
@@ -263,7 +263,7 @@ describe('prompts in the middle of a docked job', () => {
     expect(job.state).toBe('needsInput');
     expect(jobs.needInputCount).toBe(1);
     expect(toast.message).toContain('Password');
-    expect(toast.action?.label).toBe('Buka');
+    expect(toast.action?.label).toBe('Open');
     // The user's own dialog was not replaced and no password dialog stole the focus.
     expect(dialogs.current).toMatchObject({ kind: 'mkdir' });
     expect(dialogs.queue).toHaveLength(0);
@@ -366,7 +366,7 @@ describe('Test Archive in the background', () => {
     expect(job.state).toBe('canceled');
     jobs.openResult(job);
     expect(dialogs.current).toMatchObject({ kind: 'testReport' });
-    expect((dialogs.current as { title: string }).title).toMatch(/dibatalkan/);
+    expect((dialogs.current as { title: string }).title).toMatch(/cancelled/);
   });
 });
 
@@ -428,7 +428,7 @@ describe('FER-578 R1: cancel in the dock', () => {
     jobs.openResult(job);
     const report = dialogs.current as { kind: string; title: string };
     expect(report.kind).toBe('testReport');
-    expect(report.title).toMatch(/dibatalkan/);
+    expect(report.title).toMatch(/cancelled/);
   });
 
   it('S1: a cancel that lands between two archives of a batch stops the batch', async () => {

@@ -2,6 +2,7 @@
 import type { DeleteJobResult, DeleteProgress } from './ipc/deleteJobs';
 import { formatSize } from './format';
 import { baseName } from './stores/jobsStore.svelte';
+import { t } from './i18n/index.svelte';
 
 function names(paths: string[], max = 3): string {
   const shown = paths.slice(0, max).map(baseName).join(', ');
@@ -35,24 +36,23 @@ export function deleteDone(paths: string[], r: DeleteJobResult): string[] {
 export function deleteProblemText(r: DeleteJobResult): string {
   const parts: string[] = [];
   const { requested, deleted, failed } = r.report;
-  if (r.cancelled) parts.push(`Cancelled: ${deleted} of ${requested} deleted.`);
+  if (r.cancelled) parts.push(t('delete.cancelledText', { deleted, requested }));
   // A folder that failed in the middle already says so in its failure text.
   const failedPaths = new Set(failed.map((f) => f.path));
   const partial = r.partial.filter((p) => !failedPaths.has(p));
   if (partial.length > 0) {
-    const one = partial.length === 1;
-    parts.push(
-      `${one ? '1 folder was' : `${partial.length} folders were`} only partly deleted and ${one ? 'still exists' : 'still exist'}: ${names(partial)}.`,
-    );
+    parts.push(t('delete.partial', { count: partial.length, names: names(partial) }));
   }
   if (r.notProcessed.length > 0) {
-    parts.push(
-      `${r.notProcessed.length === 1 ? '1 item was' : `${r.notProcessed.length} items were`} not touched.`,
-    );
+    parts.push(t('delete.untouched', { count: r.notProcessed.length }));
   }
   if (failed.length > 0) {
     parts.push(
-      `${failed.length} of ${requested} could not be deleted: ${failed.map((f) => f.message).join('; ')}`,
+      t('delete.failedText', {
+        failed: failed.length,
+        requested,
+        messages: failed.map((f) => f.message).join('; '),
+      }),
     );
   }
   return parts.join(' ');
@@ -62,11 +62,14 @@ export function deleteProblemText(r: DeleteJobResult): string {
 export function deleteSummary(r: DeleteJobResult): string {
   const { requested, deleted, failed } = r.report;
   if (r.cancelled) {
-    const partial = r.partial.length > 0 ? `, ${r.partial.length} folder partly deleted` : '';
-    return `Delete cancelled: ${deleted}/${requested} deleted${partial}`;
+    return r.partial.length > 0
+      ? t('delete.summary.cancelledPartial', { deleted, requested, partial: r.partial.length })
+      : t('delete.summary.cancelled', { deleted, requested });
   }
-  if (failed.length > 0) return `Delete failed: ${failed.length} of ${requested} items`;
-  return `Delete finished: ${deleted} items`;
+  if (failed.length > 0) {
+    return t('delete.summary.failed', { failed: failed.length, requested });
+  }
+  return t('delete.summary.done', { deleted });
 }
 
 export function deleteOutcome(r: DeleteJobResult): 'done' | 'failed' | 'canceled' {
@@ -81,7 +84,10 @@ export function deleteOutcome(r: DeleteJobResult): 'done' | 'failed' | 'canceled
  */
 export function deleteProgressDetail(p: DeleteProgress): string {
   if (p.entries <= 0) return '';
-  const noun = p.entries === 1 ? 'entry' : 'entries';
+  const removed = t('delete.detail', {
+    count: p.entries,
+    entries: p.entries.toLocaleString('en-US'),
+  });
   const size = p.bytes && p.bytes > 0 ? `, ${formatSize(p.bytes)}` : '';
-  return `${p.entries.toLocaleString('en-US')} ${noun} removed${size}`;
+  return `${removed}${size}`;
 }

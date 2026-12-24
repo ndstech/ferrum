@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   import FileIcon from './FileIcon.svelte';
   import type { Row } from '../stores/paneStore.svelte';
   import ThumbImage from './ThumbImage.svelte';
@@ -100,14 +101,14 @@
   onDestroy(() => void mediaRevoke(batcher.scope));
 </script>
 
-<div class="body" role="grid" aria-label="File grid" bind:this={root} use:wheelStep>
+<div class="body" role="grid" aria-label={t('list.grid')} bind:this={root} use:wheelStep>
   <div
     class="grid"
     class:thumbs={thumbnails}
     style:--thumb-box="{metrics.box}px"
     style:--thumb-col="{metrics.col}px"
   >
-    <div class="cell up" role="gridcell" onclick={() => onup?.()} title="Parent folder">
+    <div class="cell up" role="gridcell" onclick={() => onup?.()} title={t('toolbar.parent')}>
       <span class="ico">
         <svg
           width="26"

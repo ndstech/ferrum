@@ -3,6 +3,7 @@
  * new start supersedes the previous and its late events are dropped by id),
  * progressive results, and saved searches persisted to localStorage.
  */
+import { t } from '../i18n/index.svelte';
 import type { UnlistenFn } from '@tauri-apps/api/event';
 import {
   defaultSearchOptions,
@@ -122,7 +123,7 @@ class SearchStore {
     const root = this.root.trim() || pane?.path || '';
     const pattern = this.options.pattern.trim();
     if (!root || (!pattern && !(this.options.content ?? '').trim())) {
-      this.errorText = 'Enter a name pattern or content text (and search inside a folder).';
+      this.errorText = t('search.needInput');
       return;
     }
     await this.ensureListener();
@@ -184,9 +185,7 @@ class SearchStore {
   async copyResults(): Promise<boolean> {
     if (this.results.length === 0) return false;
     const ok = await copyText(this.results.map((r) => r.path).join('\n'));
-    this.notice = ok
-      ? `Copied ${this.results.length} path${this.results.length === 1 ? '' : 's'}`
-      : 'Copy failed — clipboard unavailable';
+    this.notice = ok ? t('search.copied', { count: this.results.length }) : t('search.copyFailed');
     return ok;
   }
 
@@ -194,10 +193,10 @@ class SearchStore {
    *  row source). Ctrl+B or any navigation in that pane returns to the folder. */
   feedToPane(): boolean {
     if (this.results.length === 0) return false;
-    branch.feed(ui.activePane, this.root, `Search results · ${this.results.length} items`, [
+    branch.feed(ui.activePane, this.root, t('search.feedLabel', { count: this.results.length }), [
       ...this.results,
     ]);
-    this.notice = `Sent ${this.results.length} results to the active pane`;
+    this.notice = t('search.sent', { count: this.results.length });
     return true;
   }
 

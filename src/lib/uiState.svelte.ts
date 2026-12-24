@@ -3,6 +3,7 @@
  * it arrives with task 04+ via typed IPC services. This module only owns
  * chrome-level state shared across components.
  */
+import { getLocale, setLocale, type Locale } from './i18n/index.svelte';
 import type { TerminalChoice } from './ipc/shellOpen';
 import { DEFAULT_ICON_THEME, type IconTheme } from './fileIcon';
 
@@ -179,6 +180,13 @@ class UiState {
   addressOwnRow: boolean = $state(false);
   /** FER-608: large picture of an image or a video frame after the pointer rests on it (off by default). */
   hoverPreview: boolean = $state(false);
+  /** FER-610: UI language; the reactive value itself lives in the i18n module. */
+  get language(): Locale {
+    return getLocale();
+  }
+  set language(value: Locale) {
+    setLocale(value);
+  }
   /** FER-609: daily look for a signed update; does nothing in a build without an update key. */
   checkForUpdates: boolean = $state(true);
   /** FER-477a: folder sizes from the FerrumIndexer (High performance mode only). */

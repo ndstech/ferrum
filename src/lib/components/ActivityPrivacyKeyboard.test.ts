@@ -73,7 +73,7 @@ afterEach(() => {
 });
 
 async function ask() {
-  const trigger = screen.getByRole('button', { name: 'Hapus semua riwayat activity' });
+  const trigger = screen.getByRole('button', { name: 'Delete all activity history' });
   trigger.focus();
   await fireEvent.click(trigger);
   await waitFor(() => expect(screen.getByRole('alertdialog')).toBeTruthy());
@@ -83,8 +83,8 @@ async function ask() {
 describe('privacy confirmation keyboard', () => {
   it('opens on the safe Batal, keeps Tab inside, counts as a modal', async () => {
     await ask();
-    const batal = screen.getByRole('button', { name: 'Batal' });
-    const konfirmasi = screen.getByRole('button', { name: 'Konfirmasi' });
+    const batal = screen.getByRole('button', { name: 'Cancel' });
+    const konfirmasi = screen.getByRole('button', { name: 'Confirm' });
     expect(document.activeElement).toBe(batal);
     expect(modalDepth()).toBe(2); // Settings + the confirmation
     konfirmasi.focus();
@@ -96,7 +96,7 @@ describe('privacy confirmation keyboard', () => {
 
   it('Esc cancels only the confirmation and focus goes back to the button that asked', async () => {
     const trigger = await ask();
-    await fireEvent.keyDown(screen.getByRole('button', { name: 'Batal' }), { key: 'Escape' });
+    await fireEvent.keyDown(screen.getByRole('button', { name: 'Cancel' }), { key: 'Escape' });
     expect(activityPage.pending).toBeNull();
     expect(outerEscape).not.toHaveBeenCalled();
     await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -107,7 +107,7 @@ describe('privacy confirmation keyboard', () => {
 
   it('Enter on Batal cancels and does not clear anything', async () => {
     await ask();
-    const batal = screen.getByRole('button', { name: 'Batal' });
+    const batal = screen.getByRole('button', { name: 'Cancel' });
     const ev = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
     batal.dispatchEvent(ev);
     expect(ev.defaultPrevented).toBe(false); // native activation, no dialog handler
@@ -115,10 +115,10 @@ describe('privacy confirmation keyboard', () => {
   });
 
   it('arrowing over the retention choices only moves focus (a shorter one would open the confirmation)', async () => {
-    const r90 = screen.getByRole('radio', { name: '90 hari' });
+    const r90 = screen.getByRole('radio', { name: '90 days' });
     r90.focus();
     await fireEvent.keyDown(r90, { key: 'ArrowLeft' });
-    expect(document.activeElement).toBe(screen.getByRole('radio', { name: '30 hari' }));
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: '30 days' }));
     expect(activityPage.pending).toBeNull();
     expect(ipc.activityPreview).not.toHaveBeenCalled();
   });

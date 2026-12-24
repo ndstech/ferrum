@@ -5,14 +5,15 @@
    */
   import MarkdownText from './ai/MarkdownText.svelte';
   import { updates } from '../stores/updateStore.svelte';
+  import { t } from '../i18n/index.svelte';
 
   const installing = $derived(updates.phase === 'installing');
 </script>
 
 {#if updates.available && updates.offer && !updates.dismissed}
-  <section class="notice" aria-label="Update available" data-testid="update-notice">
-    <h3>Ferrum {updates.offer.version} is available</h3>
-    <p class="sub">You have {updates.currentVersion}. Ferrum closes while the update installs.</p>
+  <section class="notice" aria-label={t('update.notice')} data-testid="update-notice">
+    <h3>{t('update.notice.title', { version: updates.offer.version })}</h3>
+    <p class="sub">{t('update.notice.sub', { version: updates.currentVersion })}</p>
     {#if updates.offer.notes}
       <div class="notes"><MarkdownText text={updates.offer.notes} /></div>
     {/if}
@@ -21,7 +22,7 @@
     {/if}
     <div class="actions">
       <button type="button" disabled={installing} onclick={() => (updates.dismissed = true)}>
-        Later
+        {t('update.later')}
       </button>
       <button
         type="button"
@@ -29,7 +30,7 @@
         disabled={updates.phase !== 'idle'}
         onclick={() => void updates.install()}
       >
-        {installing ? 'Downloading…' : 'Update'}
+        {installing ? t('update.downloading') : t('update.install')}
       </button>
     </div>
   </section>

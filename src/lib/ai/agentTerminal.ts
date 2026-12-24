@@ -10,6 +10,7 @@ import { copyText } from '../clipboard';
 import { toast } from '../stores/toastStore.svelte';
 import { dialogs } from '../stores/dialogStore.svelte';
 import { contextMenu, type ContextMenuItem } from '../stores/contextMenuStore.svelte';
+import { t } from '../i18n/index.svelte';
 import { ui } from '../uiState.svelte';
 import { isInTauri } from '../ipc/tauri';
 
@@ -188,7 +189,7 @@ export async function openAgentSubmenu(path: string, store: AgentCliStore = agen
     return;
   }
   const items: ContextMenuItem[] = [
-    { label: 'Buka di agent:', disabled: true, run: () => undefined },
+    { label: t('context.agentHeading'), disabled: true, run: () => undefined },
     ...list.map((a) => ({
       label: a.name,
       run: () => void openAgentTerminal(a.id, path, { store }),
@@ -201,7 +202,7 @@ export async function openAgentSubmenu(path: string, store: AgentCliStore = agen
 /** Item menu konteks (desktop app saja; di browser dev tidak ada agent). */
 export function agentSubmenuItem(path: string): ContextMenuItem | undefined {
   if (!isInTauri()) return undefined;
-  return { label: 'Buka di agent ▸', run: () => void openAgentSubmenu(path) };
+  return { label: t('context.agentSubmenu'), run: () => void openAgentSubmenu(path) };
 }
 
 /** Folder lampiran pertama (untuk file: folder induknya) dan apakah ada folder lain. */

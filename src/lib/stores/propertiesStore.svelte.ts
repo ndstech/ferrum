@@ -4,6 +4,8 @@
  * the UI stays responsive; Occupied Space is cancellable and reports running
  * totals, and closing its dialog cancels the walk instead of orphaning it.
  */
+import { t } from '../i18n/index.svelte';
+import { errorText } from '../i18n/errors';
 import { activePane } from './panesRegistry.svelte';
 import {
   entryProperties,
@@ -53,7 +55,7 @@ export interface AttributePlanRow {
   error?: string;
 }
 
-const yesNo = (v: boolean) => (v ? 'yes' : 'no');
+const yesNo = (v: boolean) => t(v ? 'props.yes' : 'props.no');
 
 /** Pure preview of the attribute changes, per item. */
 export function planAttributeChanges(
@@ -67,7 +69,7 @@ export function planAttributeChanges(
         changes: [],
         readOnly: null,
         hidden: null,
-        error: item.error ?? 'Could not be read',
+        error: item.error ?? t('props.unreadable'),
       };
     }
     const changes: string[] = [];
@@ -75,11 +77,23 @@ export function planAttributeChanges(
     let hidden: boolean | null = null;
     if (choice.readOnly !== null && choice.readOnly !== item.props.readOnly) {
       readOnly = choice.readOnly;
-      changes.push(`Read-only: ${yesNo(item.props.readOnly)} → ${yesNo(choice.readOnly)}`);
+      changes.push(
+        t('props.change', {
+          name: t('props.flag.readOnly'),
+          from: yesNo(item.props.readOnly),
+          to: yesNo(choice.readOnly),
+        }),
+      );
     }
     if (choice.hidden !== null && choice.hidden !== item.props.hidden) {
       hidden = choice.hidden;
-      changes.push(`Hidden: ${yesNo(item.props.hidden)} → ${yesNo(choice.hidden)}`);
+      changes.push(
+        t('props.change', {
+          name: t('props.flag.hidden'),
+          from: yesNo(item.props.hidden),
+          to: yesNo(choice.hidden),
+        }),
+      );
     }
     return { path: item.path, changes, readOnly, hidden };
   });
@@ -192,7 +206,7 @@ class PropertiesStore {
 
   private fail(e: unknown) {
     this.loading = false;
-    this.error = e instanceof FsError ? e.message : String(e);
+    this.error = errorText(e);
     this.errorCode = e instanceof FsError ? e.code : '';
   }
 
@@ -220,7 +234,7 @@ class PropertiesStore {
         : {
             path: paths[i],
             props: null,
-            error: r.reason instanceof FsError ? r.reason.message : String(r.reason),
+            error: errorText(r.reason),
           },
     );
     const loaded = this.attributeItems.flatMap((i) => (i.props ? [i.props] : []));
@@ -311,7 +325,7 @@ class PropertiesStore {
         await setAttributes(row.path, row.readOnly, row.hidden);
         applied += 1;
       } catch (e) {
-        failures.push(`${row.path}: ${e instanceof FsError ? e.message : String(e)}`);
+        failures.push(`${row.path}: ${errorText(e)}`);
       }
     }
     this.busy = false;

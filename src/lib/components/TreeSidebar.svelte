@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   // Tree mode rows, 1:1 with the prototype's sideTree block: 24px rows,
   // 6 + depth*14 indent, 16px chevron rotating 90° over 140ms.
   import { onMount } from 'svelte';
@@ -13,7 +14,7 @@
     // pane). Absent (the global sidebar) keeps the historic behaviour:
     // navigate the ACTIVE pane.
     onNavigate,
-    label = 'Folder tree',
+    label,
   }: { tree?: TreeStore; onNavigate?: (path: string) => void; label?: string } = $props();
 
   onMount(() => {
@@ -53,7 +54,7 @@
     {#if hasKids}
       <button
         class="chev"
-        aria-label={open ? `Collapse ${name}` : `Expand ${name}`}
+        aria-label={t(open ? 'sidebar.collapse' : 'sidebar.expand', { name })}
         tabindex="-1"
         onclick={(e) => {
           e.stopPropagation();
@@ -90,9 +91,13 @@
   </div>
   {#if open}
     {#if tree.isLoading(path)}
-      <div class="state" style:padding-left={`${6 + (depth + 1) * 14}px`}>Loading…</div>
+      <div class="state" style:padding-left={`${6 + (depth + 1) * 14}px`}>
+        {t('common.loading')}
+      </div>
     {:else if failed}
-      <div class="state" style:padding-left={`${6 + (depth + 1) * 14}px`}>Unavailable</div>
+      <div class="state" style:padding-left={`${6 + (depth + 1) * 14}px`}>
+        {t('common.unavailable')}
+      </div>
     {:else}
       {#each kids as kid (kid.path)}
         {@render node(kid.path, kid.name, depth + 1, false, '')}
@@ -101,9 +106,9 @@
   {/if}
 {/snippet}
 
-<div class="tree" role="tree" aria-label={label}>
+<div class="tree" role="tree" aria-label={label ?? t('sidebar.folderTree')}>
   {#if tree.rootsLoading}
-    <div class="state" style:padding-left="6px">Loading…</div>
+    <div class="state" style:padding-left="6px">{t('common.loading')}</div>
   {:else if tree.rootsError}
     <div class="state" style:padding-left="6px">{tree.rootsError.message}</div>
   {:else}

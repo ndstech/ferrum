@@ -1,15 +1,20 @@
 /** Pure display helpers for the sidebar Drives section (FER-496). */
 import { formatSize } from './format';
 import type { DriveInfo } from './ipc/drives';
+import { t, type MessageKey } from './i18n/index.svelte';
 
-const TYPE_NAMES: Record<string, string> = {
-  fixed: 'Local Disk',
-  removable: 'Removable Disk',
-  network: 'Network Drive',
-  optical: 'CD/DVD Drive',
-  ramdisk: 'RAM Disk',
-  unknown: 'Drive',
+const TYPE_NAMES: Record<string, MessageKey> = {
+  fixed: 'drives.type.fixed',
+  removable: 'drives.type.removable',
+  network: 'drives.type.network',
+  optical: 'drives.type.optical',
+  ramdisk: 'drives.type.ramdisk',
+  unknown: 'drives.type.unknown',
 };
+
+function typeName(type: string): string {
+  return t(TYPE_NAMES[type] ?? TYPE_NAMES.unknown);
+}
 
 /** `C:` from `C:\`; UNC-style roots fall back to the trimmed path. */
 export function driveLetter(path: string): string {
@@ -18,7 +23,7 @@ export function driveLetter(path: string): string {
 
 /** "System (C:)", or "Local Disk (C:)" when the volume has no label. */
 export function driveLabel(d: DriveInfo): string {
-  const name = d.label.trim() || TYPE_NAMES[d.driveType] || TYPE_NAMES.unknown;
+  const name = d.label.trim() || typeName(d.driveType);
   return `${name} (${driveLetter(d.path)})`;
 }
 
@@ -45,18 +50,18 @@ export function usedPercent(d: DriveInfo): number {
 
 /** Second line under the label (same size format as the pane status bar). */
 export function driveStatusText(d: DriveInfo): string {
-  if (d.status === 'noMedia') return 'tidak ada media';
-  if (d.status === 'unavailable') return 'tidak tersedia';
-  return `${formatSize(d.freeBytes)} free of ${formatSize(d.totalBytes)}`;
+  if (d.status === 'noMedia') return t('drives.noMedia');
+  if (d.status === 'unavailable') return t('drives.unavailable');
+  return t('status.freeOf', { free: formatSize(d.freeBytes), total: formatSize(d.totalBytes) });
 }
 
 /** Tooltip: path, label, file system, serial, sizes. */
 export function driveTooltip(d: DriveInfo): string {
   const lines = [d.path];
-  if (d.label.trim()) lines.push(`Label: ${d.label.trim()}`);
-  lines.push(`Tipe: ${TYPE_NAMES[d.driveType] ?? TYPE_NAMES.unknown}`);
-  if (d.fsName) lines.push(`File system: ${d.fsName}`);
-  if (d.serial) lines.push(`Serial: ${d.serial}`);
+  if (d.label.trim()) lines.push(t('drives.tip.label', { value: d.label.trim() }));
+  lines.push(t('drives.tip.type', { value: typeName(d.driveType) }));
+  if (d.fsName) lines.push(t('drives.tip.fs', { value: d.fsName }));
+  if (d.serial) lines.push(t('drives.tip.serial', { value: d.serial }));
   lines.push(driveStatusText(d));
   return lines.join('\n');
 }

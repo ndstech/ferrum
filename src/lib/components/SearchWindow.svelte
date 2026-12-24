@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   /**
    * F2-27: standalone search window (TC "Search separate"). Shares the
    * search store — each renderer owns its instance, so this search runs
@@ -41,17 +42,17 @@
 
 <div class="page" data-testid="search-window">
   <header>
-    <h1>Find Files</h1>
-    <span class="hint">{isInTauri() ? '' : 'desktop app required'}</span>
+    <h1>{t('searchWin.title')}</h1>
+    <span class="hint">{isInTauri() ? '' : t('searchWin.desktop')}</span>
   </header>
 
   <div class="form">
     <label class="field">
-      <span>Search in</span>
-      <input bind:value={searchStore.root} placeholder="Folder" spellcheck="false" />
+      <span>{t('searchWin.in')}</span>
+      <input bind:value={searchStore.root} placeholder={t('searchWin.folder')} spellcheck="false" />
     </label>
     <label class="field">
-      <span>File name</span>
+      <span>{t('searchWin.name')}</span>
       <input
         bind:value={searchStore.options.pattern}
         placeholder="*.txt; report-??.csv"
@@ -60,10 +61,10 @@
       />
     </label>
     <label class="field grow">
-      <span>Containing text</span>
+      <span>{t('searchWin.containing')}</span>
       <input
         bind:value={searchStore.options.content}
-        placeholder="(optional)"
+        placeholder={t('searchWin.optional')}
         spellcheck="false"
         onkeydown={onKey}
       />
@@ -74,10 +75,10 @@
         disabled={searchStore.running}
         onclick={() => void searchStore.start()}
       >
-        Start
+        {t('searchWin.start')}
       </button>
       <button disabled={!searchStore.running} onclick={() => void searchStore.cancel()}>
-        Stop
+        {t('searchWin.stop')}
       </button>
     </div>
   </div>
@@ -86,30 +87,33 @@
     <p class="error" role="alert">{searchStore.errorText}</p>
   {/if}
 
-  <div class="results" role="list" aria-label="Search results">
+  <div class="results" role="list" aria-label={t('search.results')}>
     {#each results as r (r.path)}
       <div class="row" role="listitem">
         <span class="name">{r.name}</span>
         <span class="dir">{r.path}</span>
         <span class="size">{r.isDir ? '—' : formatSize(r.size)}</span>
-        <button class="goto" title="Show in main window" onclick={() => void showInMain(r.path)}>
-          Show
+        <button
+          class="goto"
+          title={t('searchWin.showTitle')}
+          onclick={() => void showInMain(r.path)}
+        >
+          {t('searchWin.show')}
         </button>
       </div>
     {:else}
       {#if !searchStore.running}
-        <p class="empty">No results yet — set a folder and a name pattern, then Start.</p>
+        <p class="empty">{t('searchWin.empty')}</p>
       {/if}
     {/each}
   </div>
 
   <footer>
     {#if searchStore.running}
-      Searching…
+      {t('searchWin.searching')}
     {:else if searchStore.stats}
-      {results.length}
-      {results.length === 1 ? 'file' : 'files'}
-      {#if searchStore.stats.truncated}(result cap reached){/if}
+      {t('searchWin.files', { count: results.length })}
+      {#if searchStore.stats.truncated}{t('searchWin.capped')}{/if}
     {/if}
   </footer>
 </div>

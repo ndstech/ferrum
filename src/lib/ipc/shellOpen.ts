@@ -3,6 +3,8 @@
  * `src-tauri/src/shell_open.rs`; the Rust side launches through structured
  * platform APIs (ShellExecute verbs / argv arrays) — no shell strings.
  */
+import { t } from '../i18n/index.svelte';
+import { errorText } from '../i18n/errors';
 import { invoke } from '@tauri-apps/api/core';
 import { FsError } from './types';
 import { isInTauri } from './tauri';
@@ -97,11 +99,10 @@ export function mapShellError(err: unknown): ShellErrorOutcome {
       return { kind: 'silent' };
     }
     if (err.code === 'busy') {
-      return { kind: 'toast', message: 'Konfirmasi lain masih terbuka' };
+      return { kind: 'toast', message: t('toast.confirmBusy') };
     }
   }
-  const message = err instanceof Error ? err.message : String(err);
-  return { kind: 'error', message };
+  return { kind: 'error', message: errorText(err) };
 }
 
 export function handleShellError(title: string, err: unknown): void {

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   // Alt+Down popup (FER-484): Total Commander's folder history. Top: most visited folders with their
   // visit count; below the line: this tab's history, the current folder last. Enter / click navigates
   // the pane it was opened for through the pane's normal navigation (its error flow included).
@@ -89,10 +90,10 @@
     >
     <span class="lbl">{row.path}</span>
     {#if row.network}
-      <span class="net" title="Network folder: opening it contacts another computer">net</span>
+      <span class="net" title={t('history.network')}>net</span>
     {/if}
     {#if row.count !== undefined}
-      <span class="cnt" aria-label="{row.count} visits">{row.count}</span>
+      <span class="cnt" aria-label={t('history.visits', { count: row.count })}>{row.count}</span>
     {/if}
   </div>
 {/snippet}
@@ -104,7 +105,7 @@
     class="menu"
     bind:this={root}
     role="listbox"
-    aria-label="Folder history"
+    aria-label={t('history.label')}
     tabindex="-1"
     onkeydown={onKeydown}
     style:left="{pos.left}px"
@@ -113,7 +114,7 @@
   >
     {#if historyMenu.topWithheld}
       <p class="info" role="status">
-        Frequent folders are hidden while activity recording is off or not yet confirmed.
+        {t('history.withheld')}
       </p>
     {/if}
     {#each list.top as row, i (i)}

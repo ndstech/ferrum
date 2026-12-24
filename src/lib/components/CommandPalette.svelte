@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type MessageKey } from '../i18n/index.svelte';
   import { untrack } from 'svelte';
   import Icon from './Icon.svelte';
   import { ui } from '../uiState.svelte';
@@ -35,11 +36,11 @@
 
   type PaletteMode = 'all' | 'folder' | 'file' | 'command';
 
-  const MODES: { id: PaletteMode; label: string }[] = [
-    { id: 'all', label: 'Semua' },
-    { id: 'folder', label: 'Folder' },
-    { id: 'file', label: 'File' },
-    { id: 'command', label: 'Perintah' },
+  const MODES: { id: PaletteMode; label: MessageKey }[] = [
+    { id: 'all', label: 'palette.mode.all' },
+    { id: 'folder', label: 'palette.mode.folder' },
+    { id: 'file', label: 'palette.mode.file' },
+    { id: 'command', label: 'palette.mode.command' },
   ];
 
   let query = $state('');
@@ -90,7 +91,7 @@
       id: `hot:${e.id}`,
       label: e.breadcrumb,
       sub: e.detail,
-      badge: 'Hotlist',
+      badge: t('palette.group.hot'),
       network: e.network,
       // Same paths as the Ctrl+D menu: folders open in the active pane (network hosts are asked
       // about once), commands go through hotlist_run_command by their place in the tree (the
@@ -111,7 +112,7 @@
           group: 'cmd',
           id: `cmd:${a.id}`,
           label: labelOf(a),
-          sub: a.group,
+          sub: t(`group.${a.group}` as MessageKey),
           kbd: shortcutFor(a) ? shortcutLabel(shortcutFor(a)!) : undefined,
           activate: () => run(a),
         });
@@ -132,7 +133,11 @@
           id: `loc:${loc.entity.id}`,
           label: loc.entity.displayName,
           parent: loc.entity.parentPath,
-          sub: `${loc.entity.kind === 'file' ? 'File · ' : ''}${matchReasons(loc)} · ${loc.entity.parentPath}`,
+          sub: [
+            ...(loc.entity.kind === 'file' ? [t('palette.kind.file')] : []),
+            matchReasons(loc),
+            loc.entity.parentPath,
+          ].join(' · '),
           activate: () => openLocation(loc),
         });
       }
@@ -159,7 +164,7 @@
       id: `rfile:${r.path.toLowerCase()}`,
       label: r.name,
       parent: r.parent,
-      sub: `${r.isDir === true ? 'Folder' : 'File'} · ${sourcesText(r)} · ${r.parent}`,
+      sub: `${t(r.isDir === true ? 'palette.kind.folder' : 'palette.kind.file')} · ${sourcesText(r)} · ${r.parent}`,
       activate: () => openRecentItem(r),
       reveal: () => revealRecentItem(r),
     };
@@ -186,7 +191,7 @@
           group: 'rcmd',
           id: `rcmd:${a.id}`,
           label: labelOf(a),
-          sub: a.group,
+          sub: t(`group.${a.group}` as MessageKey),
           kbd: shortcutFor(a) ? shortcutLabel(shortcutFor(a)!) : undefined,
           activate: () => run(a),
         });
@@ -198,7 +203,7 @@
         id: `fav:${fav.path}`,
         label: fav.label,
         parent: parentOf(fav.path),
-        sub: fav.kind === 'file' ? 'File · Favorite' : 'Folder · Favorite',
+        sub: t(fav.kind === 'file' ? 'palette.favoriteFile' : 'palette.favoriteFolder'),
         activate: () => activateFavorite(fav),
       });
     }
@@ -213,7 +218,7 @@
         id: `rec:${item.entity.id}`,
         label: item.entity.displayName,
         parent: item.entity.parentPath,
-        sub: 'Recent · ' + item.entity.parentPath,
+        sub: t('palette.recentSub', { path: item.entity.parentPath }),
         activate: () => navigateEntity(item.entity),
       });
     }
@@ -224,7 +229,7 @@
         id: `frq:${item.entity.id}`,
         label: item.entity.displayName,
         parent: item.entity.parentPath,
-        sub: `Frequent · ${item.episodeCount} kunjungan / ${item.activeDays} hari`,
+        sub: t('palette.frequentSub', { visits: item.episodeCount, days: item.activeDays }),
         activate: () => navigateEntity(item.entity),
       });
     }
@@ -234,7 +239,7 @@
         group: 'cmd',
         id: `cmd:${a.id}`,
         label: labelOf(a),
-        sub: a.group,
+        sub: t(`group.${a.group}` as MessageKey),
         kbd: shortcutFor(a) ? shortcutLabel(shortcutFor(a)!) : undefined,
         activate: () => run(a),
       });
@@ -372,30 +377,31 @@
 
   // Short reason per contract ReasonCode (FER-254); at most two are shown so the
   // row stays one line. Old backends send no codes: fall back to the class label.
-  const REASON_LABEL: Record<ReasonCode, string> = {
-    exactName: 'Nama persis',
-    similarName: 'Nama mirip',
-    abbreviation: 'Singkatan',
-    recent: 'Baru dibuka',
-    frequent: 'Sering dibuka',
-    favorite: 'Favorit',
-    sameWorkspace: 'Workspace sama',
-    visitedInFerrum: 'Pernah diakses di Ferrum',
+  const REASON_LABEL: Record<ReasonCode, MessageKey> = {
+    exactName: 'palette.reason.exactName',
+    similarName: 'palette.reason.similarName',
+    abbreviation: 'palette.reason.abbreviation',
+    recent: 'palette.reason.recent',
+    frequent: 'palette.reason.frequent',
+    favorite: 'palette.reason.favorite',
+    sameWorkspace: 'palette.reason.sameWorkspace',
+    visitedInFerrum: 'palette.reason.visitedInFerrum',
   };
   const matchReasons = (loc: ActivityMatchDto): string => {
     const labels = (loc.reasonCodes ?? [])
       .map((code) => REASON_LABEL[code])
-      .filter((label): label is string => Boolean(label))
-      .slice(0, 2);
+      .filter((key): key is MessageKey => Boolean(key))
+      .slice(0, 2)
+      .map((key) => t(key));
     return labels.length > 0 ? labels.join(' · ') : matchLabel(loc.matchClass);
   };
 
   const matchLabel = (matchClass: string): string =>
     matchClass === 'fuzzy' || matchClass === 'subsequence'
-      ? 'Nama mirip'
+      ? t('palette.reason.similarName')
       : matchClass === 'initialism'
-        ? 'Singkatan'
-        : 'Pernah diakses di Ferrum';
+        ? t('palette.reason.abbreviation')
+        : t('palette.reason.visitedInFerrum');
 
   function openLocation(item: ActivityMatchDto) {
     ui.paletteOpen = false;
@@ -537,10 +543,10 @@
   // Live region: partial/stale history results are announced, not silent.
   const statusText = $derived(
     locationsStale
-      ? 'Riwayat berubah — hasil riwayat belum lengkap, coba lagi.'
+      ? t('palette.stale.status')
       : total === 0
-        ? 'Tidak ada hasil'
-        : `${total} hasil`,
+        ? t('palette.noResults')
+        : t('palette.resultCount', { count: total }),
   );
 
   // FER-577: Tab trap and modalDepth (the palette is a modal too); focus goes to the input and
@@ -553,15 +559,15 @@
     returnFocus: false,
   };
 
-  const GROUP_LABEL: Record<FlatItem['group'], string> = {
-    rcmd: 'Recent commands',
-    fav: 'Favorites',
-    recent: 'Recent',
-    rfile: 'Recent files',
-    frequent: 'Frequent',
-    hot: 'Hotlist',
-    loc: 'Pernah diakses di Ferrum',
-    cmd: 'Perintah',
+  const GROUP_LABEL: Record<FlatItem['group'], MessageKey> = {
+    rcmd: 'palette.group.rcmd',
+    fav: 'palette.group.fav',
+    recent: 'palette.group.recent',
+    rfile: 'palette.group.rfile',
+    frequent: 'palette.group.frequent',
+    hot: 'palette.group.hot',
+    loc: 'palette.group.loc',
+    cmd: 'palette.group.cmd',
   };
 </script>
 
@@ -572,7 +578,7 @@
     class="palette"
     role="dialog"
     aria-modal="true"
-    aria-label="Command palette"
+    aria-label={t('palette.label')}
     tabindex="-1"
     onkeydown={onKey}
     use:dialog={dialogOpts}
@@ -587,9 +593,9 @@
         aria-expanded="true"
         aria-controls="palette-results"
         aria-activedescendant={total > 0 ? `palette-opt-${index}` : undefined}
-        placeholder="Type a command…"
+        placeholder={t('palette.placeholder')}
         spellcheck="false"
-        aria-label="Search commands"
+        aria-label={t('palette.search')}
       />
       <span class="kbd mono">esc</span>
     </div>
@@ -597,7 +603,7 @@
       <div
         class="modes"
         role="toolbar"
-        aria-label="Filter hasil"
+        aria-label={t('palette.filter')}
         use:roving={{ items: '.modeChip', orientation: 'horizontal', select: false }}
       >
         {#each MODES as m (m.id)}
@@ -611,16 +617,16 @@
               selectedId = null;
             }}
           >
-            {m.label}
+            {t(m.label)}
           </button>
         {/each}
       </div>
     {/if}
     <div class="sr" role="status" aria-live="polite">{statusText}</div>
-    <div class="list" id="palette-results" role="listbox" aria-label="Results">
+    <div class="list" id="palette-results" role="listbox" aria-label={t('palette.results')}>
       {#each groups as g (g.group)}
-        <div role="group" aria-label={GROUP_LABEL[g.group]}>
-          <div class="groupTitle" aria-hidden="true">{GROUP_LABEL[g.group]}</div>
+        <div role="group" aria-label={t(GROUP_LABEL[g.group])}>
+          <div class="groupTitle" aria-hidden="true">{t(GROUP_LABEL[g.group])}</div>
           {#each g.items as { item, i } (item.id)}
             <button
               class="item"
@@ -643,9 +649,7 @@
                 <span class="disamb" title={item.parent}>{disambiguation[item.id]}</span>
               {/if}
               {#if item.badge}<span class="badge">{item.badge}</span>{/if}
-              {#if item.network}<span
-                  class="badge net"
-                  title="Network folder: opening it contacts another computer">net</span
+              {#if item.network}<span class="badge net" title={t('palette.netTitle')}>net</span
                 >{/if}
               <span class="sub" title={item.sub}>{item.sub}</span>
               {#if item.kbd}<span class="kbd mono">{item.kbd}</span>{/if}
@@ -654,17 +658,17 @@
         </div>
       {/each}
       {#if locationsStale && total > 0}
-        <div class="empty" role="note">Riwayat berubah — hasil riwayat belum lengkap.</div>
+        <div class="empty" role="note">{t('palette.stale.note')}</div>
       {/if}
       {#if total === 0}
         <div class="empty">
-          {locationsStale ? 'Riwayat berubah — coba lagi.' : 'No commands match.'}
+          {t(locationsStale ? 'palette.stale.empty' : 'palette.noMatch')}
         </div>
       {/if}
     </div>
     <footer class="foot">
-      <span><span class="kbd mono">↑↓</span> Navigate</span>
-      <span><span class="kbd mono">↵</span> Run</span>
+      <span><span class="kbd mono">↑↓</span> {t('palette.navigate')}</span>
+      <span><span class="kbd mono">↵</span> {t('palette.run')}</span>
     </footer>
   </div>
 {/if}

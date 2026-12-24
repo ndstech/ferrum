@@ -137,6 +137,8 @@ export interface Prefs extends Partial<FileOperationPrefs> {
   addressOwnRow?: boolean;
   /** FER-608: hover preview of images and videos in the list and grid (absent = false). */
   hoverPreview?: boolean;
+  /** FER-610: UI language (absent or unknown = 'en'). */
+  language?: 'en' | 'id';
   /** FER-609: look for a signed update once a day (absent = true). */
   checkForUpdates?: boolean;
   /** FER-477a: folder sizes from the FerrumIndexer in the Size column (absent = false). */
@@ -258,6 +260,7 @@ export function defaultPrefs(): Prefs {
     diskUsageCacheWarnHours: 24,
     addressOwnRow: false,
     hoverPreview: false,
+    language: 'en',
     checkForUpdates: true,
     indexerFolderSizes: false,
     syncJournalSkip: false,

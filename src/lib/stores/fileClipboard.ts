@@ -8,21 +8,22 @@
 import { activePane } from './panesRegistry.svelte';
 import { dialogs } from './dialogStore.svelte';
 import { toast } from './toastStore.svelte';
-import { FsError } from '../ipc/types';
+import { t } from '../i18n/index.svelte';
+import { errorText } from '../i18n/errors';
 import { clipboardCopyFiles, clipboardReadFiles } from '../ipc/clipboardFiles';
 
 function fail(title: string, e: unknown): void {
-  dialogs.open({ kind: 'error', title, message: e instanceof FsError ? e.message : String(e) });
+  dialogs.open({ kind: 'error', title, message: errorText(e) });
 }
 
 /** Ctrl+C (cut = false) / Ctrl+X (cut = true) on the active pane's selection. */
 export async function copySelectionToClipboard(cut: boolean): Promise<void> {
-  const title = cut ? 'Cut' : 'Copy';
+  const title = t(cut ? 'title.cut' : 'title.copy');
   const paths = activePane()?.selectedPaths() ?? [];
   if (paths.length === 0) return;
   try {
     await clipboardCopyFiles(paths, cut);
-    toast.show(`${cut ? 'Dipotong' : 'Disalin'}: ${paths.length} item (clipboard file)`);
+    toast.show(t(cut ? 'toast.clipCut' : 'toast.clipCopied', { count: paths.length }));
   } catch (e) {
     fail(title, e);
   }
@@ -38,7 +39,7 @@ export async function pasteFromClipboard(): Promise<void> {
   try {
     const found = await clipboardReadFiles();
     if (!found || found.paths.length === 0) {
-      toast.show('Clipboard tidak berisi file');
+      toast.show(t('toast.clipEmpty'));
       return;
     }
     await dialogs.beginTransferTo(found.cut ? 'move' : 'copy', found.paths, pane.path, {
@@ -46,7 +47,7 @@ export async function pasteFromClipboard(): Promise<void> {
       ...(found.cut ? { clipboardSequence: found.sequence } : {}),
     });
   } catch (e) {
-    fail('Paste', e);
+    fail(t('title.paste'), e);
   } finally {
     pasting = false;
   }

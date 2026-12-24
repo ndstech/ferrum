@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   /**
    * Search panel (F2-16, Alt+F7): pattern/mode/size/time/content filters,
    * progressive results, cancel, and saved searches. Results navigate the
@@ -66,11 +67,13 @@
 </script>
 
 {#if store.panelOpen}
-  <aside class="panel" aria-label="Search" tabindex="-1" use:dialog={panelOpts}>
+  <aside class="panel" aria-label={t('search.title')} tabindex="-1" use:dialog={panelOpts}>
     <div class="headRow">
-      <h2>Search</h2>
+      <h2>{t('search.title')}</h2>
       <span class="root mono">{store.root || '—'}</span>
-      <button class="close" aria-label="Close search" onclick={() => store.togglePanel()}>✕</button>
+      <button class="close" aria-label={t('search.close')} onclick={() => store.togglePanel()}
+        >✕</button
+      >
     </div>
 
     <form
@@ -84,69 +87,73 @@
       <input
         class="pattern"
         bind:value={store.options.pattern}
-        placeholder="File name — e.g. report-*.txt"
-        aria-label="Search pattern"
+        placeholder={t('search.pattern')}
+        aria-label={t('search.patternLabel')}
         spellcheck="false"
       />
       <div class="row">
         <label>
-          <input type="radio" value="glob" bind:group={store.options.mode} /> Mask
+          <input type="radio" value="glob" bind:group={store.options.mode} />
+          {t('search.mask')}
         </label>
         <label>
-          <input type="radio" value="regex" bind:group={store.options.mode} /> Regex
+          <input type="radio" value="regex" bind:group={store.options.mode} />
+          {t('search.regex')}
         </label>
         <label>
-          <input type="checkbox" bind:checked={store.options.caseSensitive} /> Match case
+          <input type="checkbox" bind:checked={store.options.caseSensitive} />
+          {t('search.matchCase')}
         </label>
         <label>
-          <input type="checkbox" bind:checked={store.options.recursive} /> Subfolders
+          <input type="checkbox" bind:checked={store.options.recursive} />
+          {t('search.subfolders')}
         </label>
       </div>
       <div class="row">
         <input
           type="number"
           min="0"
-          placeholder="min bytes"
+          placeholder={t('search.minBytes')}
           value={store.options.minSize ?? ''}
           oninput={minSizeInput}
-          aria-label="Minimum size in bytes"
+          aria-label={t('search.minLabel')}
         />
         <input
           type="number"
           min="0"
-          placeholder="max bytes"
+          placeholder={t('search.maxBytes')}
           value={store.options.maxSize ?? ''}
           oninput={maxSizeInput}
-          aria-label="Maximum size in bytes"
+          aria-label={t('search.maxLabel')}
         />
       </div>
       <input
         class="content"
         bind:value={store.options.content}
-        placeholder="Text inside files (small files only)"
-        aria-label="Content text"
+        placeholder={t('search.content')}
+        aria-label={t('search.contentLabel')}
         spellcheck="false"
       />
       <div class="row buttons">
-        <button type="submit" class="primary" disabled={store.running}>Search</button>
+        <button type="submit" class="primary" disabled={store.running}>{t('search.run')}</button>
         {#if store.running}
-          <button type="button" onclick={() => void store.cancel()}>Stop</button>
+          <button type="button" onclick={() => void store.cancel()}>{t('search.stop')}</button>
         {/if}
       </div>
     </form>
 
     <div class="summary" role="status">
       {#if store.running}
-        Searching… {store.results.length} found
+        {t('search.searching', { count: store.results.length })}
       {:else if store.stats}
-        {store.results.length} found · {store.stats.visited} scanned
-        {#if store.stats.errors > 0}· {store.stats.errors} unreadable{/if}
-        {#if store.stats.truncated}· result limit reached{/if}
-        {#if store.stats.timedOut}· time limit reached — results may be incomplete{/if}
+        {t('search.found', { count: store.results.length, visited: store.stats.visited })}
+        {#if store.stats.errors > 0}· {t('search.unreadable', { count: store.stats.errors })}{/if}
+        {#if store.stats.truncated}· {t('search.truncated')}{/if}
+        {#if store.stats.timedOut}· {t('search.timedOut')}{/if}
         {#if store.stats.source === 'index' || store.stats.source === 'indexAndWalker'}<span
             data-testid="search-source"
-            title="Dijawab dari indeks FerrumIndexer (FER-476)"
-            >· via indeks{store.stats.stale ? ' (sedang dibangun ulang)' : ''}</span
+            title={t('search.indexTitle')}
+            >· {t('search.viaIndex')}{store.stats.stale ? ` ${t('search.rebuilding')}` : ''}</span
           >{/if}
       {/if}
     </div>
@@ -159,13 +166,13 @@
         type="button"
         onclick={() => store.feedToPane()}
         disabled={store.results.length === 0}
-        title="Show the results as a list in the active pane">Feed to pane</button
+        title={t('search.feedTitle')}>{t('search.feed')}</button
       >
       <button
         type="button"
         onclick={() => void store.copyResults()}
         disabled={store.results.length === 0}
-        title="Copy all result paths, one per line">Copy results</button
+        title={t('search.copyTitle')}>{t('search.copy')}</button
       >
       {#if store.notice}<span class="notice" role="status">{store.notice}</span>{/if}
     </div>
@@ -174,7 +181,7 @@
       class="results"
       role="listbox"
       tabindex="0"
-      aria-label="Search results"
+      aria-label={t('search.results')}
       aria-activedescendant={store.cursor >= 0 ? `search-opt-${store.cursor}` : undefined}
       onkeydown={onResultsKey}
     >
@@ -195,11 +202,11 @@
               ></span
             >
             <span class="dir">{r.path}</span>
-            <span class="size">{r.isDir ? 'folder' : formatSize(r.size)}</span>
+            <span class="size">{r.isDir ? t('search.folder') : formatSize(r.size)}</span>
           </button>
         </li>
       {:else}
-        <li class="empty">No results yet.</li>
+        <li class="empty">{t('search.none')}</li>
       {/each}
     </ul>
 
@@ -207,12 +214,12 @@
       <div class="row">
         <input
           bind:value={store.saveName}
-          placeholder="Save current search as…"
-          aria-label="Saved search name"
+          placeholder={t('search.savePlaceholder')}
+          aria-label={t('search.saveLabel')}
           spellcheck="false"
         />
         <button type="button" onclick={() => store.saveCurrent()} disabled={!store.saveName.trim()}>
-          Save
+          {t('search.save')}
         </button>
       </div>
       {#if store.saved.length > 0}
@@ -222,7 +229,7 @@
               <button class="apply" onclick={() => store.applySaved(s)}>{s.name}</button>
               <button
                 class="remove"
-                aria-label={`Delete saved search ${s.name}`}
+                aria-label={t('search.deleteSaved', { name: s.name })}
                 onclick={() => store.removeSaved(s.name)}>✕</button
               >
             </li>

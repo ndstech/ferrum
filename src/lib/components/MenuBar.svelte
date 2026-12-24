@@ -15,17 +15,11 @@
   import { dialogs } from '../stores/dialogStore.svelte';
   import { mnemonicKey, modalDepth } from '../dialogKit';
   import Mnemonic from './Mnemonic.svelte';
+  import { t, type MessageKey } from '../i18n/index.svelte';
 
   /** FER-577: Alt+letter opens a menu. D and B are Alt shortcuts of the app (Alt+D address bar,
-   *  Alt+B transfers), so none of the groups uses them. */
-  const GROUP_MNEMONIC: Record<string, string> = {
-    Files: '&Files',
-    Mark: '&Mark',
-    Commands: '&Commands',
-    View: '&View',
-    Sort: '&Sort',
-    Show: 'Sho&w',
-  };
+   *  Alt+B transfers), so none of the groups uses them in any language (i18n tests). */
+  const groupMnemonic = (label: string) => t(`menu.${label}` as MessageKey);
 
   // FER-495: `compact` collapses the six groups into one hamburger button whose panel lists them.
   let { compact = false }: { compact?: boolean } = $props();
@@ -167,7 +161,7 @@
     if (event.key.length !== 1 || dialogs.current || ui.paletteOpen || modalDepth() > 0)
       return false;
     const key = event.key.toLowerCase();
-    const index = menuGroups.findIndex((g) => mnemonicKey(GROUP_MNEMONIC[g.label] ?? '') === key);
+    const index = menuGroups.findIndex((g) => mnemonicKey(groupMnemonic(g.label)) === key);
     if (index < 0) return false;
     event.preventDefault();
     event.stopPropagation();
@@ -428,7 +422,7 @@
     data-action-id={action.id}
     aria-disabled={!isEnabled(action)}
     title={!isEnabled(action)
-      ? (action.disabledReason ?? 'Unavailable in current context')
+      ? (action.disabledReason ?? t('common.unavailableContext'))
       : undefined}
     aria-describedby={!isEnabled(action) ? `${id}-reason-${action.id}` : undefined}
     onclick={() => activate(action)}
@@ -437,7 +431,7 @@
     {#if shortcut}<span class="shortcut" aria-hidden="true">{shortcutLabel(shortcut)}</span>{/if}
   </button>
   {#if !isEnabled(action)}<span id="{id}-reason-{action.id}" hidden
-      >{action.disabledReason ?? 'Unavailable in current context'}</span
+      >{action.disabledReason ?? t('common.unavailableContext')}</span
     >{/if}
 {/snippet}
 
@@ -457,7 +451,7 @@
         onfocus={() => (triggerIndex = index)}
         onclick={() => (openGroup === index ? close() : open(index))}
         onkeydown={(event) => onTriggerKeydown(event, index)}
-        ><Mnemonic label={GROUP_MNEMONIC[group.label] ?? group.label} /></button
+        ><Mnemonic label={groupMnemonic(group.label)} /></button
       >
       {#if openGroup === index}
         <div
@@ -522,7 +516,7 @@
   class="menubar"
   class:compact
   role="menubar"
-  aria-label="Application menu"
+  aria-label={t('menu.application')}
   data-tauri-drag-region
   bind:this={root}
 >
@@ -532,7 +526,7 @@
       class:active={burgerOpen}
       type="button"
       role="menuitem"
-      aria-label="Menu"
+      aria-label={t('menu.burger')}
       aria-haspopup="menu"
       aria-expanded={burgerOpen}
       data-menu-burger
@@ -540,7 +534,7 @@
       onkeydown={onBurgerKeydown}>&#9776;</button
     >
     {#if burgerOpen}
-      <div class="burgerPanel" role="group" aria-label="Menu groups">
+      <div class="burgerPanel" role="group" aria-label={t('menu.groups')}>
         {@render groups()}
       </div>
     {/if}

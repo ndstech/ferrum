@@ -37,7 +37,7 @@ beforeEach(() => {
 describe('Sidebar Favorites in Tauri', () => {
   it('does not show browser-dev mock favorites while activity is unavailable', async () => {
     render(Sidebar);
-    await waitFor(() => expect(screen.getByText('Favorites tidak tersedia')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('Favorites unavailable')).toBeTruthy());
     expect(screen.queryByText('Projects')).toBeNull();
     expect(screen.queryByText('Backup')).toBeNull();
     expect(screen.queryByText('Downloads')).toBeNull();

@@ -7,6 +7,8 @@ import {
   type UpdateOffer,
 } from '../ipc/appUpdate';
 import { prefs } from './prefsStore.svelte';
+import { t } from '../i18n/index.svelte';
+import { errorText } from '../i18n/errors';
 
 export class UpdateStore {
   available = $state(false);
@@ -38,9 +40,9 @@ export class UpdateStore {
     try {
       this.offer = await checkForUpdate();
       this.dismissed = false;
-      if (!this.offer) this.message = 'Ferrum is up to date.';
+      if (!this.offer) this.message = t('update.upToDate');
     } catch (e) {
-      this.message = e instanceof Error ? e.message : String(e);
+      this.message = errorText(e);
     } finally {
       this.phase = 'idle';
     }
@@ -56,7 +58,7 @@ export class UpdateStore {
       await prefs.flush();
       await installUpdate();
     } catch (e) {
-      this.message = e instanceof Error ? e.message : String(e);
+      this.message = errorText(e);
     } finally {
       this.phase = 'idle';
     }

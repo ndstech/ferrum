@@ -2,32 +2,34 @@
   /** FER-609: "Updates" part of Settings. Absent while the build has no update key. */
   import { ui } from '../uiState.svelte';
   import { updates } from '../stores/updateStore.svelte';
+  import { t } from '../i18n/index.svelte';
 </script>
 
 {#if updates.available}
   <div class="update-section" data-testid="update-settings-section">
-    <h3>Updates</h3>
+    <h3>{t('update.section')}</h3>
     <label class="row">
       <span class="lbl">
-        <span class="name">Check for updates</span>
+        <span class="name">{t('update.check')}</span>
         <span class="desc">
-          Once a day Ferrum asks GitHub for the newest version. Nothing about this PC is sent, and
-          nothing is installed until you choose Update.
+          {t('update.check.desc')}
         </span>
       </span>
       <input
         type="checkbox"
         role="switch"
-        aria-label="Check for updates"
+        aria-label={t('update.check')}
         checked={ui.checkForUpdates}
         onchange={(e) => (ui.checkForUpdates = (e.currentTarget as HTMLInputElement).checked)}
       />
     </label>
     <div class="row">
       <span class="lbl">
-        <span class="name">Version {updates.currentVersion}</span>
+        <span class="name">{t('update.version', { version: updates.currentVersion })}</span>
         {#if updates.offer}
-          <span class="desc">Version {updates.offer.version} is available.</span>
+          <span class="desc"
+            >{t('update.versionAvailable', { version: updates.offer.version })}</span
+          >
         {/if}
         <span class="desc" role="status">{updates.message}</span>
       </span>
@@ -36,7 +38,7 @@
         disabled={updates.phase !== 'idle'}
         onclick={() => void updates.check()}
       >
-        {updates.phase === 'checking' ? 'Checking…' : 'Check now'}
+        {updates.phase === 'checking' ? t('update.checking') : t('update.checkNow')}
       </button>
       {#if updates.offer}
         <button
@@ -44,7 +46,7 @@
           disabled={updates.phase !== 'idle'}
           onclick={() => void updates.install()}
         >
-          {updates.phase === 'installing' ? 'Downloading…' : 'Update'}
+          {updates.phase === 'installing' ? t('update.downloading') : t('update.install')}
         </button>
       {/if}
     </div>

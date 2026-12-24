@@ -6,7 +6,7 @@ import { dialogs } from './stores/dialogStore.svelte';
 import { ops } from './stores/opsStore.svelte';
 import { baseName } from './stores/paneStore.svelte';
 import { restoreSelection, saveSelection } from './stores/selectionMemory.svelte';
-import { viewState, THUMB_METRICS, THUMB_SIZES } from './stores/viewStateStore.svelte';
+import { viewState, THUMB_SIZES } from './stores/viewStateStore.svelte';
 import { searchStore } from './stores/searchStore.svelte';
 import { activity } from './stores/activityStore.svelte';
 import { previewStore } from './stores/previewStore.svelte';
@@ -79,6 +79,8 @@ import { addSelectionToChat, addToChatTargets, askAgentAboutSelection } from './
 import { rankMatches, type MatchField } from './paletteMatch';
 import { AGENT_IDS } from './ai/agentCli.svelte';
 import { AGENT_LABELS, openAgentTerminal, terminalReady } from './ai/agentTerminal';
+import { getLocale, LOCALES, t, withLocale } from './i18n/index.svelte';
+import { errorText } from './i18n/errors';
 
 export interface Shortcut {
   /** KeyboardEvent.key value, e.g. 'Tab', 'F5', 'k', 'Enter', 'Backspace'. */
@@ -157,7 +159,7 @@ function replacePaneSelection(next: ReadonlySet<string>): void {
 
 async function copyToClipboard(text: string, title: string): Promise<void> {
   if (await copyText(text)) return;
-  dialogs.open({ kind: 'error', title, message: 'The clipboard is not available right now.' });
+  dialogs.open({ kind: 'error', title, message: t('common.clipboardUnavailable') });
 }
 
 // ── FER-483 Ctrl+1/2/3: copy folder path / names / full paths ─────────────
@@ -178,10 +180,10 @@ function copyTargets(): CopyEntry[] {
 async function copyWithToast(text: string, done: string, title: string): Promise<void> {
   if (text === '') return;
   if (await copyText(text)) {
-    toast.show(`Disalin: ${done}`);
+    toast.show(t('toast.copied', { what: done }));
     return;
   }
-  dialogs.open({ kind: 'error', title, message: 'The clipboard is not available right now.' });
+  dialogs.open({ kind: 'error', title, message: t('common.clipboardUnavailable') });
 }
 
 // ── F2-18 compare targets ─────────────────────────────────────────────────
@@ -208,7 +210,9 @@ export const actions: Action[] = [
     id: 'pane.switch',
     // FER-489: TC behaviour. Tab / Shift+Tab inside a file list moves focus to the OTHER pane's
     // list (two panes, so both directions are the same). Elsewhere Tab stays native.
-    label: 'Switch to other pane (Tab)',
+    get label() {
+      return t('action.pane.switch');
+    },
     group: 'Navigate',
     shortcut: { key: 'Tab', shift: 'any' },
     scope: 'app-keydown',
@@ -220,7 +224,9 @@ export const actions: Action[] = [
   },
   {
     id: 'nav.up',
-    label: 'Go to parent folder',
+    get label() {
+      return t('action.nav.up');
+    },
     group: 'Navigate',
     shortcut: { key: 'Backspace' },
     available: () => activePane() !== undefined,
@@ -229,7 +235,9 @@ export const actions: Action[] = [
   {
     // FER-495: Ctrl+\ jumps to the root of the active pane's drive / UNC share (Total Commander).
     id: 'nav.root',
-    label: 'Go to root',
+    get label() {
+      return t('action.nav.root');
+    },
     group: 'Navigate',
     shortcut: ctrl('\\'),
     available: () => {
@@ -246,7 +254,9 @@ export const actions: Action[] = [
     // FER-456: Alt+D is the Windows convention for the address bar (Disk
     // Usage moved to Alt+Shift+D).
     id: 'nav.editPath',
-    label: 'Edit path (address bar)',
+    get label() {
+      return t('action.nav.editPath');
+    },
     group: 'Navigate',
     shortcut: { key: 'd', alt: true },
     available: () => activePane()?.editPath !== undefined,
@@ -254,7 +264,9 @@ export const actions: Action[] = [
   },
   {
     id: 'tab.new',
-    label: 'New tab',
+    get label() {
+      return t('action.tab.new');
+    },
     group: 'Tabs',
     shortcut: ctrl('t'),
     available: () => activePane() !== undefined,
@@ -264,7 +276,9 @@ export const actions: Action[] = [
     // FER-577 (B4): tab switching from the keyboard. Ctrl+Tab does not clash with the plain Tab
     // pane switch (pane.switch needs no Ctrl).
     id: 'tab.next',
-    label: 'Next tab',
+    get label() {
+      return t('action.tab.next');
+    },
     group: 'Tabs',
     shortcut: { key: 'Tab', ctrlOrCmd: true },
     available: () => activePane()?.cycleTab !== undefined,
@@ -272,7 +286,9 @@ export const actions: Action[] = [
   },
   {
     id: 'tab.prev',
-    label: 'Previous tab',
+    get label() {
+      return t('action.tab.prev');
+    },
     group: 'Tabs',
     shortcut: { key: 'Tab', ctrlOrCmd: true, shift: true },
     available: () => activePane()?.cycleTab !== undefined,
@@ -280,7 +296,9 @@ export const actions: Action[] = [
   },
   {
     id: 'tab.close',
-    label: 'Close tab',
+    get label() {
+      return t('action.tab.close');
+    },
     group: 'Tabs',
     shortcut: ctrl('w'),
     available: () => activePane() !== undefined,
@@ -296,9 +314,11 @@ export const actions: Action[] = [
     label: () => {
       const cursor = activePane()?.cursorEntry();
       if (cursor?.isDir === false) {
-        return isArchiveFile(cursor.name) ? 'Open archive' : 'Open with associated application';
+        return isArchiveFile(cursor.name)
+          ? t('action.file.open.archive')
+          : t('action.file.open.file');
       }
-      return 'Open selected folder';
+      return t('action.file.open.folder');
     },
     group: 'File',
     shortcut: { key: 'Enter' },
@@ -320,7 +340,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.openExternal',
-    label: 'Open with associated application (skip image viewer)',
+    get label() {
+      return t('action.file.openExternal');
+    },
     group: 'File',
     shortcut: { key: 'Enter', shift: true },
     available: () => activePane()?.cursorEntry()?.isDir === false,
@@ -333,7 +355,9 @@ export const actions: Action[] = [
   // Ferrum never writes a system association itself.
   {
     id: 'file.associate',
-    label: 'Associate With…',
+    get label() {
+      return t('action.file.associate');
+    },
     group: 'File',
     available: () => {
       const pane = activePane();
@@ -347,7 +371,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.rename',
-    label: 'Rename',
+    get label() {
+      return t('action.file.rename');
+    },
     group: 'File',
     shortcut: { key: 'F2' },
     available: () => {
@@ -359,7 +385,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.copy',
-    label: 'Copy to other pane',
+    get label() {
+      return t('action.file.copy');
+    },
     group: 'File',
     shortcut: { key: 'F5' },
     available: () =>
@@ -368,7 +396,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.move',
-    label: 'Move to other pane',
+    get label() {
+      return t('action.file.move');
+    },
     group: 'File',
     shortcut: { key: 'F6' },
     available: () =>
@@ -378,7 +408,9 @@ export const actions: Action[] = [
   {
     // FER-572: Windows file clipboard, shared with Explorer. Ctrl+C / Ctrl+X / Ctrl+V.
     id: 'file.clipCopy',
-    label: 'Copy files to clipboard',
+    get label() {
+      return t('action.file.clipCopy');
+    },
     group: 'File',
     shortcut: ctrl('c'),
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0 && !textIsSelected(),
@@ -387,7 +419,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.clipCut',
-    label: 'Cut files to clipboard',
+    get label() {
+      return t('action.file.clipCut');
+    },
     group: 'File',
     shortcut: ctrl('x'),
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0 && !textIsSelected(),
@@ -396,7 +430,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.clipPaste',
-    label: 'Paste files from clipboard',
+    get label() {
+      return t('action.file.clipPaste');
+    },
     group: 'File',
     shortcut: ctrl('v'),
     available: () => activePane() !== undefined,
@@ -405,7 +441,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.mkdir',
-    label: 'New folder',
+    get label() {
+      return t('action.file.mkdir');
+    },
     group: 'File',
     shortcut: { key: 'F7' },
     available: () => activePane() !== undefined,
@@ -413,7 +451,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.newfile',
-    label: 'New file',
+    get label() {
+      return t('action.file.newfile');
+    },
     group: 'File',
     shortcut: { key: 'F4', shift: true },
     available: () => activePane() !== undefined,
@@ -421,7 +461,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.delete',
-    label: 'Delete (Recycle Bin)',
+    get label() {
+      return t('action.file.delete');
+    },
     group: 'File',
     shortcut: { key: 'F8' },
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
@@ -433,7 +475,9 @@ export const actions: Action[] = [
     // The confirm dialog opens with the permanent checkbox pre-checked
     // (carried by beginDelete) and stays explicitly confirmable.
     id: 'file.delete.permanent',
-    label: 'Delete permanently',
+    get label() {
+      return t('action.file.delete.permanent');
+    },
     group: 'File',
     shortcut: { key: 'F8', shift: true },
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
@@ -441,7 +485,9 @@ export const actions: Action[] = [
   },
   {
     id: 'file.multiRename',
-    label: 'Multi-Rename Tool',
+    get label() {
+      return t('action.file.multiRename');
+    },
     group: 'File',
     shortcut: ctrl('m'),
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
@@ -451,7 +497,9 @@ export const actions: Action[] = [
   // Comments view shows the same map as a listing column.
   {
     id: 'file.comment',
-    label: 'Edit Comment',
+    get label() {
+      return t('action.file.comment');
+    },
     group: 'File',
     available: () => {
       const pane = activePane();
@@ -465,7 +513,9 @@ export const actions: Action[] = [
     // F2-27: print hands the file to its associated application's print
     // verb — no custom renderer. Unsupported platforms report it honestly.
     id: 'file.print',
-    label: 'Print',
+    get label() {
+      return t('action.file.print');
+    },
     group: 'File',
     available: () => {
       const pane = activePane();
@@ -482,14 +532,18 @@ export const actions: Action[] = [
   // enqueues onto the operation queue (progress in OpsPanel).
   {
     id: 'file.encode',
-    label: 'Encode File',
+    get label() {
+      return t('action.file.encode');
+    },
     group: 'File',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: () => void codecs.encodeSelection(),
   },
   {
     id: 'file.decode',
-    label: 'Decode File',
+    get label() {
+      return t('action.file.decode');
+    },
     group: 'File',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: () => void codecs.decodeSelection(),
@@ -497,7 +551,9 @@ export const actions: Action[] = [
   // ── F2-27: Quit — respects in-flight queue operations with a confirm.
   {
     id: 'file.quit',
-    label: 'Quit',
+    get label() {
+      return t('action.file.quit');
+    },
     group: 'File',
     run: () => {
       // FER-583: same flow as the window close button / Alt+F4 (see quit.ts).
@@ -507,7 +563,9 @@ export const actions: Action[] = [
   // ── F2-12 archive operations (TC parity) ───────────────────────────────
   {
     id: 'archive.pack',
-    label: 'Pack to archive (ZIP)',
+    get label() {
+      return t('action.archive.pack');
+    },
     group: 'File',
     shortcut: { key: 'F5', alt: true },
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
@@ -515,14 +573,18 @@ export const actions: Action[] = [
   },
   {
     id: 'archive.pack7z',
-    label: 'Pack to archive (7z)',
+    get label() {
+      return t('action.archive.pack7z');
+    },
     group: 'File',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: () => dialogs.beginPack('sevenz'),
   },
   {
     id: 'archive.unpack',
-    label: 'Unpack to other pane',
+    get label() {
+      return t('action.archive.unpack');
+    },
     group: 'File',
     shortcut: { key: 'F9', alt: true },
     available: () =>
@@ -531,7 +593,9 @@ export const actions: Action[] = [
   },
   {
     id: 'archive.test',
-    label: 'Test archive(s)',
+    get label() {
+      return t('action.archive.test');
+    },
     group: 'File',
     shortcut: { key: 'F9', alt: true, shift: true },
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
@@ -542,14 +606,18 @@ export const actions: Action[] = [
   // own — the Alt+F5 / Alt+F9 / Alt+Shift+F9 slots belong to archive.*).
   {
     id: 'file.pack',
-    label: 'Pack',
+    get label() {
+      return t('action.file.pack');
+    },
     group: 'File',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: () => dialogs.beginPack('zip'),
   },
   {
     id: 'file.unpack',
-    label: 'Unpack Specific Files',
+    get label() {
+      return t('action.file.unpack');
+    },
     group: 'File',
     available: () =>
       (activePane()?.selectedPaths().length ?? 0) > 0 && inactivePane() !== undefined,
@@ -557,14 +625,18 @@ export const actions: Action[] = [
   },
   {
     id: 'file.testArchive',
-    label: 'Test Archive(s)',
+    get label() {
+      return t('action.file.testArchive');
+    },
     group: 'File',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: () => dialogs.beginTestArchive(),
   },
   {
     id: 'file.properties',
-    label: 'Properties',
+    get label() {
+      return t('action.file.properties');
+    },
     group: 'File',
     shortcut: { key: 'Enter', alt: true },
     available: () => activePane()?.selectedPaths().length === 1,
@@ -572,14 +644,18 @@ export const actions: Action[] = [
   },
   {
     id: 'file.attributes',
-    label: 'Change Attributes',
+    get label() {
+      return t('action.file.attributes');
+    },
     group: 'File',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: openAttributes,
   },
   {
     id: 'file.occupiedSpace',
-    label: 'Calculate Occupied Space',
+    get label() {
+      return t('action.file.occupiedSpace');
+    },
     group: 'File',
     shortcut: ctrl('l'),
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
@@ -587,14 +663,18 @@ export const actions: Action[] = [
   },
   {
     id: 'commands.volumeLabel',
-    label: 'Volume Label',
+    get label() {
+      return t('action.commands.volumeLabel');
+    },
     group: 'Commands',
     available: () => activePane() !== undefined,
     run: openVolumeInfo,
   },
   {
     id: 'commands.systemInfo',
-    label: 'System Information',
+    get label() {
+      return t('action.commands.systemInfo');
+    },
     group: 'Commands',
     run: openSystemInfo,
   },
@@ -602,7 +682,9 @@ export const actions: Action[] = [
   // cmd on Windows), cwd from the ACTIVE pane, never a shell string.
   {
     id: 'commands.prompt',
-    label: 'Open Terminal Here',
+    get label() {
+      return t('action.commands.prompt');
+    },
     group: 'Commands',
     available: () => activePane() !== undefined,
     run: () => void shell.openTerminalHere(),
@@ -611,7 +693,9 @@ export const actions: Action[] = [
   // passes the right-clicked targets itself (FileList.svelte).
   {
     id: 'commands.adminPrompt',
-    label: 'Open Terminal Here as Administrator',
+    get label() {
+      return t('action.commands.adminPrompt');
+    },
     group: 'Commands',
     available: () => diskPane() !== undefined,
     run: () => {
@@ -621,7 +705,9 @@ export const actions: Action[] = [
   },
   {
     id: 'commands.vscode',
-    label: 'Open in VS Code',
+    get label() {
+      return t('action.commands.vscode');
+    },
     group: 'Commands',
     available: () => diskPane() !== undefined,
     run: () => {
@@ -635,7 +721,9 @@ export const actions: Action[] = [
   // (found + ACL passed), at the ACTIVE pane's folder. The folder is the process cwd only.
   ...AGENT_IDS.map((id): Action => ({
     id: `ai.agentTerminal.${id}`,
-    label: `Buka ${AGENT_LABELS[id]} di sini`,
+    get label() {
+      return t('action.ai.agentTerminal', { name: AGENT_LABELS[id] });
+    },
     group: 'Commands',
     keywords: [id, AGENT_LABELS[id].toLowerCase(), 'agent', 'terminal ai', 'buka di terminal'],
     available: () => activePane() !== undefined && terminalReady(id),
@@ -646,7 +734,9 @@ export const actions: Action[] = [
   })),
   {
     id: 'commands.hotlist',
-    label: 'Directory Hotlist',
+    get label() {
+      return t('action.commands.hotlist');
+    },
     group: 'Commands',
     shortcut: ctrl('d'),
     available: () => activePane() !== undefined,
@@ -656,7 +746,9 @@ export const actions: Action[] = [
     // FER-484: Total Commander's folder history dropdown. Only while focus is in a pane (or on the
     // page body), never over dialogs or text fields (the key dispatcher already skips those).
     id: 'nav.historyMenu',
-    label: 'Folder history dropdown',
+    get label() {
+      return t('action.nav.historyMenu');
+    },
     group: 'Navigate',
     shortcut: { key: 'ArrowDown', alt: true },
     available: () =>
@@ -667,14 +759,18 @@ export const actions: Action[] = [
   },
   {
     id: 'commands.cdTree',
-    label: 'CD Tree',
+    get label() {
+      return t('action.commands.cdTree');
+    },
     group: 'Commands',
     shortcut: { key: 'F10', alt: true },
     run: openCdTree,
   },
   {
     id: 'commands.back',
-    label: 'Go Back',
+    get label() {
+      return t('action.commands.back');
+    },
     group: 'Commands',
     shortcut: { key: 'ArrowLeft', alt: true },
     available: () => activePane()?.canGoBack === true,
@@ -682,13 +778,17 @@ export const actions: Action[] = [
   },
   {
     id: 'commands.desktop',
-    label: 'Open Desktop Folder',
+    get label() {
+      return t('action.commands.desktop');
+    },
     group: 'Commands',
     run: () => void openDesktop(),
   },
   {
     id: 'commands.copyFolderPath',
-    label: 'Copy Folder Path To Clipboard',
+    get label() {
+      return t('action.commands.copyFolderPath');
+    },
     group: 'Commands',
     shortcut: ctrl('1'),
     available: () => activePane() !== undefined,
@@ -696,47 +796,67 @@ export const actions: Action[] = [
       const pane = activePane();
       void copyWithToast(
         folderCopyText(pane?.path ?? '', pane?.cursorEntry()),
-        'path folder',
-        'Copy Folder Path',
+        t('toast.copied.folderPath'),
+        t('title.copyFolderPath'),
       );
     },
   },
   {
     id: 'commands.copyItemNames',
-    label: 'Copy File Names To Clipboard',
+    get label() {
+      return t('action.commands.copyItemNames');
+    },
     group: 'Commands',
     shortcut: ctrl('2'),
     available: () => activePane() !== undefined,
     run: () => {
       const items = copyTargets();
-      void copyWithToast(namesText(items), `${items.length} nama`, 'Copy Names');
+      void copyWithToast(
+        namesText(items),
+        t('toast.copied.names', { count: items.length }),
+        t('title.copyNames'),
+      );
     },
   },
   {
     id: 'commands.copyItemPaths',
-    label: 'Copy Full Paths To Clipboard',
+    get label() {
+      return t('action.commands.copyItemPaths');
+    },
     group: 'Commands',
     shortcut: ctrl('3'),
     available: () => activePane() !== undefined,
     run: () => {
       const items = copyTargets();
-      void copyWithToast(pathsText(items), `${items.length} path`, 'Copy Paths');
+      void copyWithToast(
+        pathsText(items),
+        t('toast.copied.paths', { count: items.length }),
+        t('title.copyPaths'),
+      );
     },
   },
   {
     id: 'commands.copyQuotedPaths',
-    label: 'Copy Paths For File Dialog',
+    get label() {
+      return t('action.commands.copyQuotedPaths');
+    },
     group: 'Commands',
     shortcut: ctrl('4'),
     available: () => activePane() !== undefined,
     run: () => {
       const items = copyTargets();
-      void copyWithToast(quotedPathsText(items), `${items.length} path (dialog)`, 'Copy Paths');
+      void copyWithToast(
+        quotedPathsText(items),
+        t('toast.copied.quoted', { count: items.length }),
+        t('title.copyPaths'),
+      );
     },
   },
   {
     id: 'commands.sourceTarget',
-    label: 'Source↔Target',
+    get label() {
+      return t('action.commands.sourceTarget');
+    },
     group: 'Commands',
     shortcut: ctrl('u'),
     run: () => {
@@ -745,7 +865,9 @@ export const actions: Action[] = [
   },
   {
     id: 'commands.openInRightPane',
-    label: 'Open in Right Pane',
+    get label() {
+      return t('action.commands.openInRightPane');
+    },
     group: 'Commands',
     shortcut: ctrl('ArrowRight'),
     available: () => activePane() !== undefined && inactivePane() !== undefined,
@@ -755,7 +877,9 @@ export const actions: Action[] = [
   },
   {
     id: 'commands.openInLeftPane',
-    label: 'Open in Left Pane',
+    get label() {
+      return t('action.commands.openInLeftPane');
+    },
     group: 'Commands',
     shortcut: ctrl('ArrowLeft'),
     available: () => activePane() !== undefined && inactivePane() !== undefined,
@@ -765,7 +889,9 @@ export const actions: Action[] = [
   },
   {
     id: 'commands.targetSource',
-    label: 'Target = Source',
+    get label() {
+      return t('action.commands.targetSource');
+    },
     group: 'Commands',
     run: () => {
       targetFromSource();
@@ -775,7 +901,9 @@ export const actions: Action[] = [
     // FER-598: the active tab becomes a list of recently used files and folders (Ferrum Activity,
     // Windows Recent, newly added items of the watched folders). Ctrl+E was free; read-only view.
     id: 'go.recent',
-    label: 'Recent files and folders',
+    get label() {
+      return t('action.go.recent');
+    },
     group: 'Navigate',
     shortcut: ctrl('e'),
     available: () => activePane() !== undefined,
@@ -788,7 +916,9 @@ export const actions: Action[] = [
   {
     // FER-598: from the Recent view, jump to the folder that holds the cursor item.
     id: 'recent.reveal',
-    label: 'Go to containing folder',
+    get label() {
+      return t('action.recent.reveal');
+    },
     group: 'Navigate',
     shortcut: ctrl('Enter'),
     available: () =>
@@ -802,7 +932,9 @@ export const actions: Action[] = [
   },
   {
     id: 'commands.branch',
-    label: 'Branch View (With Subdirs)',
+    get label() {
+      return t('action.commands.branch');
+    },
     group: 'Commands',
     shortcut: ctrl('b'),
     available: () => activePane() !== undefined,
@@ -813,35 +945,45 @@ export const actions: Action[] = [
   },
   {
     id: 'file.createChecksum',
-    label: 'Create Checksum File(s)',
+    get label() {
+      return t('action.file.createChecksum');
+    },
     group: 'File',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: openChecksumCreate,
   },
   {
     id: 'file.verifyChecksum',
-    label: 'Verify Checksums',
+    get label() {
+      return t('action.file.verifyChecksum');
+    },
     group: 'File',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: openChecksumVerify,
   },
   {
     id: 'file.archiveChecksum',
-    label: 'Checksum of Archive Member',
+    get label() {
+      return t('action.file.archiveChecksum');
+    },
     group: 'File',
     available: () => archiveMemberSelection() !== null,
     run: openArchiveChecksum,
   },
   {
     id: 'file.split',
-    label: 'Split File',
+    get label() {
+      return t('action.file.split');
+    },
     group: 'File',
     available: () => activePane()?.selectedPaths().length === 1,
     run: openSplitFile,
   },
   {
     id: 'file.combine',
-    label: 'Combine Files',
+    get label() {
+      return t('action.file.combine');
+    },
     group: 'File',
     available: () => {
       const selected = activePane()?.selectedPaths() ?? [];
@@ -851,7 +993,9 @@ export const actions: Action[] = [
   },
   {
     id: 'show.refresh',
-    label: 'Reread Source',
+    get label() {
+      return t('action.show.refresh');
+    },
     group: 'Show',
     shortcut: ctrl('r'),
     available: () => activePane() !== undefined,
@@ -859,7 +1003,9 @@ export const actions: Action[] = [
   },
   {
     id: 'search.open',
-    label: 'Search in current folder',
+    get label() {
+      return t('action.search.open');
+    },
     group: 'Navigate',
     shortcut: { key: 'f', ctrlOrCmd: true },
     run: () => {
@@ -872,7 +1018,9 @@ export const actions: Action[] = [
   },
   {
     id: 'search.close',
-    label: 'Close search',
+    get label() {
+      return t('action.search.close');
+    },
     group: 'Navigate',
     shortcut: { key: 'Escape' },
     available: () => searchStore.panelOpen,
@@ -890,7 +1038,9 @@ export const actions: Action[] = [
     // mark.* set lacks, rebound to Shift+Minus because Ctrl+D is the hotlist
     // (1727ae1).
     id: 'select.none',
-    label: 'Deselect all',
+    get label() {
+      return t('action.select.none');
+    },
     group: 'Select',
     // Ctrl+D belongs to the directory hotlist (F2-22); deselect mirrors the
     // TC NumDash convention on the main keyboard instead.
@@ -899,28 +1049,32 @@ export const actions: Action[] = [
   },
   {
     id: 'view.hidden',
-    label: () => (ui.showHidden ? 'Hide hidden files' : 'Show hidden files'),
+    label: () => t(ui.showHidden ? 'action.view.hidden.hide' : 'action.view.hidden.show'),
     group: 'View',
     shortcut: ctrl('h'),
     run: () => ui.toggleHidden(),
   },
   {
     id: 'view.aiChat',
-    label: () => (aiChatHost.open ? 'Hide AI assistant' : 'Show AI assistant'),
+    label: () => t(aiChatHost.open ? 'action.view.aiChat.hide' : 'action.view.aiChat.show'),
     group: 'View',
     shortcut: { key: 'a', ctrlOrCmd: true, shift: true },
     run: () => aiChatHost.toggle(),
   },
   {
     id: 'view.aiSettings',
-    label: 'AI assistant settings…',
+    get label() {
+      return t('action.view.aiSettings');
+    },
     group: 'View',
     run: () => aiChatHost.openSettings(),
   },
   // FER-486: attach the selection (or the cursor item) to the AI chat to ask about it.
   {
     id: 'ai.addToChat',
-    label: 'Add to chat',
+    get label() {
+      return t('action.ai.addToChat');
+    },
     group: 'File',
     shortcut: { key: 'l', ctrlOrCmd: true, shift: true },
     available: () => addToChatTargets().length > 0,
@@ -929,14 +1083,18 @@ export const actions: Action[] = [
   // FER-490: ask a local agent CLI (read-only) about the selection.
   {
     id: 'ai.askAgent',
-    label: 'Ask AI agent about selection',
+    get label() {
+      return t('action.ai.askAgent');
+    },
     group: 'File',
     available: () => addToChatTargets().length > 0,
     run: () => void askAgentAboutSelection(),
   },
   {
     id: 'queue.panel',
-    label: 'Operations queue',
+    get label() {
+      return t('action.queue.panel');
+    },
     group: 'View',
     run: () => {
       void ops.start();
@@ -948,7 +1106,9 @@ export const actions: Action[] = [
   // of toggling so the shortcut always lands on a visible manager.
   {
     id: 'commands.btm',
-    label: 'Background Transfer Manager',
+    get label() {
+      return t('action.commands.btm');
+    },
     group: 'Commands',
     shortcut: { key: 'b', alt: true },
     run: () => {
@@ -959,27 +1119,37 @@ export const actions: Action[] = [
   {
     id: 'theme.toggle',
     label: () =>
-      ui.effectiveTheme() === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+      t(
+        ui.effectiveTheme() === 'dark'
+          ? 'action.theme.toggle.toLight'
+          : 'action.theme.toggle.toDark',
+      ),
     group: 'View',
     run: () => ui.setTheme(ui.effectiveTheme() === 'dark' ? 'light' : 'dark'),
   },
   {
     id: 'theme.dark',
-    label: 'Use dark theme',
+    get label() {
+      return t('action.theme.dark');
+    },
     group: 'View',
     available: () => ui.theme !== 'dark',
     run: () => ui.setTheme('dark' as Theme),
   },
   {
     id: 'theme.light',
-    label: 'Use light theme',
+    get label() {
+      return t('action.theme.light');
+    },
     group: 'View',
     available: () => ui.theme !== 'light',
     run: () => ui.setTheme('light' as Theme),
   },
   {
     id: 'theme.system',
-    label: 'Follow system theme',
+    get label() {
+      return t('action.theme.system');
+    },
     group: 'View',
     available: () => ui.theme !== 'system',
     run: () => ui.setTheme('system' as Theme),
@@ -987,9 +1157,11 @@ export const actions: Action[] = [
   {
     id: 'favorites.pin',
     label: () =>
-      activePane()?.path && activity.isFavorite(activePane()!.path)
-        ? 'Unpin folder aktif dari Favorites'
-        : 'Pin folder aktif ke Favorites',
+      t(
+        activePane()?.path && activity.isFavorite(activePane()!.path)
+          ? 'action.favorites.unpin'
+          : 'action.favorites.pin',
+      ),
     group: 'Favorites',
     shortcut: { key: 'd', ctrlOrCmd: true, shift: true },
     available: () => !!activePane()?.path,
@@ -1000,26 +1172,34 @@ export const actions: Action[] = [
   } as unknown as Action,
   {
     id: 'activity.open',
-    label: 'Buka halaman Activity',
+    get label() {
+      return t('action.activity.open');
+    },
     group: 'Favorites',
     run: () => (ui.activityOpen = true),
   },
   {
     id: 'recycle.open',
-    label: 'Recycle Bin',
+    get label() {
+      return t('action.recycle.open');
+    },
     group: 'Navigate',
     run: () => (ui.recycleBinOpen = true),
     keywords: ['recycle', 'trash', 'deleted', 'restore', 'sampah', 'pulihkan'],
   },
   {
     id: 'sync.profiles.open',
-    label: 'Sync & Backup: Sync profiles',
+    get label() {
+      return t('action.sync.profiles.open');
+    },
     group: 'Commands',
     run: () => (ui.syncProfilesOpen = true),
   },
   {
     id: 'palette.open',
-    label: 'Command palette',
+    get label() {
+      return t('action.palette.open');
+    },
     group: 'Commands',
     shortcut: ctrl('k'),
     // FER-577 (S3): over any other modal (Properties, Multi-rename, Ops panel, a dialog of the
@@ -1031,7 +1211,9 @@ export const actions: Action[] = [
   // but unreachable); also appears in the Commands menu via menuGroups.
   {
     id: 'app.settings',
-    label: 'Settings',
+    get label() {
+      return t('action.app.settings');
+    },
     group: 'Commands',
     shortcut: ctrl(','),
     run: () => (ui.settingsOpen = true),
@@ -1039,7 +1221,9 @@ export const actions: Action[] = [
   // ── F2-18 compare actions ───────────────────────────────────────────────
   {
     id: 'file.compareContent',
-    label: 'Compare By Content',
+    get label() {
+      return t('action.file.compareContent');
+    },
     group: 'Files',
     available: () => compareContentTargets() !== undefined,
     run: () => {
@@ -1049,7 +1233,9 @@ export const actions: Action[] = [
   },
   {
     id: 'mark.compareDirectories',
-    label: 'Compare Directories',
+    get label() {
+      return t('action.mark.compareDirectories');
+    },
     group: 'Mark',
     shortcut: { key: 'F2', shift: true },
     available: () => activePane() !== undefined && inactivePane() !== undefined,
@@ -1059,7 +1245,9 @@ export const actions: Action[] = [
   // ── F2-19 Commands: Synchronize Dirs (mandatory dry-run) ────────────────
   {
     id: 'commands.synchronize',
-    label: 'Synchronize Dirs',
+    get label() {
+      return t('action.commands.synchronize');
+    },
     group: 'Commands',
     available: () => activePane() !== undefined && inactivePane() !== undefined,
     run: () => void compareStore.openSync(null),
@@ -1067,28 +1255,36 @@ export const actions: Action[] = [
   // ── F2-14 Mark menu ─────────────────────────────────────────────────────
   {
     id: 'mark.selectGroup',
-    label: 'Select Group',
+    get label() {
+      return t('action.mark.selectGroup');
+    },
     group: 'Mark',
     available: () => activePane()?.visibleEntries != null,
     run: () => dialogs.beginSelectGroup(false),
   },
   {
     id: 'mark.unselectGroup',
-    label: 'Unselect Group',
+    get label() {
+      return t('action.mark.unselectGroup');
+    },
     group: 'Mark',
     available: () => activePane()?.visibleEntries != null,
     run: () => dialogs.beginSelectGroup(true),
   },
   {
     id: 'mark.selectAll',
-    label: 'Select All',
+    get label() {
+      return t('action.mark.selectAll');
+    },
     group: 'Mark',
     available: () => markEntries().length > 0,
     run: () => replacePaneSelection(new Set(markEntries().map((e) => e.path))),
   },
   {
     id: 'mark.unselectAll',
-    label: 'Unselect All',
+    get label() {
+      return t('action.mark.unselectAll');
+    },
     group: 'Mark',
     available: () => activePane() !== undefined,
     run: () => replacePaneSelection(new Set()),
@@ -1098,7 +1294,9 @@ export const actions: Action[] = [
     // both the top row (Shift+Digit8) and NumpadMultiply (with or without
     // Shift), so `shift: 'any'` covers both physical keys unambiguously.
     id: 'mark.invert',
-    label: 'Invert Selection',
+    get label() {
+      return t('action.mark.invert');
+    },
     group: 'Mark',
     shortcut: { key: '*', shift: 'any' },
     available: () => activePane()?.visibleEntries != null,
@@ -1108,7 +1306,9 @@ export const actions: Action[] = [
     // FER-367 (TC Num-key): Shift+Numpad+ / Shift++ extends the selection to
     // same-extension entries, matching mark.sameExtension.
     id: 'mark.sameExtension',
-    label: 'Select All With Same Extension',
+    get label() {
+      return t('action.mark.sameExtension');
+    },
     group: 'Mark',
     shortcut: { key: '+', shift: 'any' },
     available: () => activePane()?.cursorEntry() !== undefined,
@@ -1117,7 +1317,9 @@ export const actions: Action[] = [
   },
   {
     id: 'mark.save',
-    label: 'Save Selection',
+    get label() {
+      return t('action.mark.save');
+    },
     group: 'Mark',
     available: () => markedPaths().length > 0,
     run: () => {
@@ -1131,7 +1333,9 @@ export const actions: Action[] = [
   },
   {
     id: 'mark.restore',
-    label: 'Restore Selection',
+    get label() {
+      return t('action.mark.restore');
+    },
     group: 'Mark',
     available: () => activePane()?.visibleEntries != null,
     run: () => {
@@ -1141,8 +1345,8 @@ export const actions: Action[] = [
       if (!names) {
         dialogs.open({
           kind: 'error',
-          title: 'Restore Selection',
-          message: 'No saved selection for this folder.',
+          title: t('title.restoreSelection'),
+          message: t('mark.noSaved'),
         });
         return;
       }
@@ -1155,56 +1359,75 @@ export const actions: Action[] = [
       if (applied.missing.length > 0)
         dialogs.open({
           kind: 'error',
-          title: 'Restore Selection',
-          message: `Restored ${applied.selected.length} of ${names.length} saved names; ${applied.missing.length} not found in this folder.`,
+          title: t('title.restoreSelection'),
+          message: t('mark.restored', {
+            restored: applied.selected.length,
+            total: names.length,
+            missing: applied.missing.length,
+          }),
         });
     },
   },
   {
     id: 'mark.saveFile',
-    label: 'Save Selection To File',
+    get label() {
+      return t('action.mark.saveFile');
+    },
     group: 'Mark',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
     run: () => dialogs.beginSaveSelection(),
   },
   {
     id: 'mark.loadFile',
-    label: 'Load Selection From File',
+    get label() {
+      return t('action.mark.loadFile');
+    },
     group: 'Mark',
     available: () => activePane() !== undefined,
     run: () => dialogs.beginLoadSelection(),
   },
   {
     id: 'mark.copyNames',
-    label: 'Copy Selected Names To Clipboard',
+    get label() {
+      return t('action.mark.copyNames');
+    },
     group: 'Mark',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
-    run: () => void copyToClipboard(formatNames(selectedMarkEntries()), 'Copy Names'),
+    run: () => void copyToClipboard(formatNames(selectedMarkEntries()), t('title.copyNames')),
   },
   {
     id: 'mark.copyPaths',
-    label: 'Copy Names With Path To Clipboard',
+    get label() {
+      return t('action.mark.copyPaths');
+    },
     group: 'Mark',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
-    run: () => void copyToClipboard(formatPaths(selectedMarkEntries()), 'Copy Paths'),
+    run: () => void copyToClipboard(formatPaths(selectedMarkEntries()), t('title.copyPaths')),
   },
   {
     id: 'mark.copyDetails',
-    label: 'Copy To Clipboard With All Details',
+    get label() {
+      return t('action.mark.copyDetails');
+    },
     group: 'Mark',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
-    run: () => void copyToClipboard(formatDetails(selectedMarkEntries()), 'Copy Details'),
+    run: () => void copyToClipboard(formatDetails(selectedMarkEntries()), t('title.copyDetails')),
   },
   {
     id: 'mark.copyPathDetails',
-    label: 'Copy To Clipboard With Path+Details',
+    get label() {
+      return t('action.mark.copyPathDetails');
+    },
     group: 'Mark',
     available: () => (activePane()?.selectedPaths().length ?? 0) > 0,
-    run: () => void copyToClipboard(formatPathDetails(selectedMarkEntries()), 'Copy Path+Details'),
+    run: () =>
+      void copyToClipboard(formatPathDetails(selectedMarkEntries()), t('title.copyPathDetails')),
   },
   {
     id: 'mark.newerFiles',
-    label: 'Mark Newer, Hide Same Files',
+    get label() {
+      return t('action.mark.newerFiles');
+    },
     group: 'Mark',
     available: () => compareStore.report !== null,
     run: () => compareStore.markNewerHideSame(),
@@ -1214,7 +1437,9 @@ export const actions: Action[] = [
   // the Total Commander scheme on free Ctrl+F1…F8/Ctrl+R slots.
   {
     id: 'show.brief',
-    label: 'Brief',
+    get label() {
+      return t('action.show.brief');
+    },
     group: 'Show',
     shortcut: ctrl('F1'),
     available: () => activePane() !== undefined,
@@ -1222,7 +1447,9 @@ export const actions: Action[] = [
   },
   {
     id: 'show.full',
-    label: 'Full',
+    get label() {
+      return t('action.show.full');
+    },
     group: 'Show',
     shortcut: ctrl('F2'),
     available: () => activePane() !== undefined,
@@ -1230,7 +1457,9 @@ export const actions: Action[] = [
   },
   {
     id: 'show.tree',
-    label: 'Tree',
+    get label() {
+      return t('action.show.tree');
+    },
     group: 'Show',
     shortcut: ctrl('F8'),
     run: () => {
@@ -1242,7 +1471,9 @@ export const actions: Action[] = [
   // through the `ferrum-media` protocol, everything else keeps its icon.
   {
     id: 'show.thumbnails',
-    label: 'Thumbnail View',
+    get label() {
+      return t('action.show.thumbnails');
+    },
     group: 'Show',
     shortcut: { key: 'F2', ctrlOrCmd: true, shift: true },
     available: () => activePane() !== undefined,
@@ -1250,13 +1481,14 @@ export const actions: Action[] = [
   },
   // ── FER-593: Thumbnail View size levels (per pane; Ctrl+wheel over the grid steps them too).
   ...THUMB_SIZES.map((size): Action => {
-    const name = THUMB_METRICS[size].label;
     return {
       id: `show.thumbSize.${size}`,
-      label: () =>
-        viewState.thumbSize(ui.activePane) === size
-          ? `Thumbnail size: ${name} ✓`
-          : `Thumbnail size: ${name}`,
+      label: () => {
+        const name = t(`thumbSize.${size}`);
+        return viewState.thumbSize(ui.activePane) === size
+          ? t('action.show.thumbSize.current', { name })
+          : t('action.show.thumbSize', { name });
+      },
       group: 'Show',
       available: () => activePane() !== undefined,
       run: () => viewState.setThumbSize(ui.activePane, size),
@@ -1264,14 +1496,18 @@ export const actions: Action[] = [
   }),
   {
     id: 'show.thumbLarger',
-    label: 'Larger thumbnails',
+    get label() {
+      return t('action.show.thumbLarger');
+    },
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => void viewState.stepThumbSize(ui.activePane, 1),
   },
   {
     id: 'show.thumbSmaller',
-    label: 'Smaller thumbnails',
+    get label() {
+      return t('action.show.thumbSmaller');
+    },
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => void viewState.stepThumbSize(ui.activePane, -1),
@@ -1280,7 +1516,7 @@ export const actions: Action[] = [
   // per-directory sidecar map (commentStore).
   {
     id: 'show.comments',
-    label: () => (ui.showComments ? 'Comments (hide)' : 'Comments'),
+    label: () => t(ui.showComments ? 'action.show.comments.hide' : 'action.show.comments.show'),
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => {
@@ -1291,7 +1527,9 @@ export const actions: Action[] = [
   // layout (view mode, sorting, filter preset). Plugin API stays deferred.
   {
     id: 'show.customModes',
-    label: 'Custom View Modes',
+    get label() {
+      return t('action.show.customModes');
+    },
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => viewPresets.openDialog(),
@@ -1303,7 +1541,12 @@ export const actions: Action[] = [
   // entry no key, and it stays that way.
   {
     id: 'show.separateTree',
-    label: () => (separateTree.isEnabled(ui.activePane) ? 'Hide Separate Tree' : 'Separate Tree'),
+    label: () =>
+      t(
+        separateTree.isEnabled(ui.activePane)
+          ? 'action.show.separateTree.hide'
+          : 'action.show.separateTree.show',
+      ),
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => separateTree.toggle(ui.activePane),
@@ -1313,20 +1556,26 @@ export const actions: Action[] = [
   // (columns.ts engine; persisted preference). No new column kinds.
   {
     id: 'show.customColumns',
-    label: 'Custom Columns',
+    get label() {
+      return t('action.show.customColumns');
+    },
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => columns.openDialog(),
   },
   {
     id: 'show.vertical',
-    label: 'Vertical Arrangement',
+    get label() {
+      return t('action.show.vertical');
+    },
     group: 'Show',
     run: () => ui.toggleVerticalLayout(),
   },
   {
     id: 'show.allFiles',
-    label: 'All Files',
+    get label() {
+      return t('action.show.allFiles');
+    },
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => {
@@ -1336,14 +1585,18 @@ export const actions: Action[] = [
   },
   {
     id: 'show.programs',
-    label: 'Programs',
+    get label() {
+      return t('action.show.programs');
+    },
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => viewState.setFilterMode(ui.activePane, 'programs'),
   },
   {
     id: 'show.filter',
-    label: 'Custom Filter',
+    get label() {
+      return t('action.show.filter');
+    },
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => dialogs.beginShowFilter(),
@@ -1351,9 +1604,11 @@ export const actions: Action[] = [
   {
     id: 'show.selectedOnly',
     label: () =>
-      viewState.filterMode(ui.activePane) === 'selected'
-        ? 'Show All Files (leave Only Selected)'
-        : 'Only Selected Files',
+      t(
+        viewState.filterMode(ui.activePane) === 'selected'
+          ? 'action.show.selectedOnly.leave'
+          : 'action.show.selectedOnly.enter',
+      ),
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () =>
@@ -1363,7 +1618,9 @@ export const actions: Action[] = [
   },
   {
     id: 'show.sortName',
-    label: 'Sort by Name',
+    get label() {
+      return t('action.show.sortName');
+    },
     group: 'Show',
     shortcut: ctrl('F3'),
     available: () => activePane() !== undefined,
@@ -1371,7 +1628,9 @@ export const actions: Action[] = [
   },
   {
     id: 'show.sortExtension',
-    label: 'Sort by Extension',
+    get label() {
+      return t('action.show.sortExtension');
+    },
     group: 'Show',
     shortcut: ctrl('F4'),
     available: () => activePane() !== undefined,
@@ -1379,7 +1638,9 @@ export const actions: Action[] = [
   },
   {
     id: 'show.sortTime',
-    label: 'Sort by Time',
+    get label() {
+      return t('action.show.sortTime');
+    },
     group: 'Show',
     shortcut: ctrl('F5'),
     available: () => activePane() !== undefined,
@@ -1387,7 +1648,9 @@ export const actions: Action[] = [
   },
   {
     id: 'show.sortSize',
-    label: 'Sort by Size',
+    get label() {
+      return t('action.show.sortSize');
+    },
     group: 'Show',
     shortcut: ctrl('F6'),
     available: () => activePane() !== undefined,
@@ -1395,7 +1658,9 @@ export const actions: Action[] = [
   },
   {
     id: 'show.unsorted',
-    label: 'Unsorted',
+    get label() {
+      return t('action.show.unsorted');
+    },
     group: 'Show',
     shortcut: ctrl('F7'),
     available: () => activePane() !== undefined,
@@ -1403,7 +1668,12 @@ export const actions: Action[] = [
   },
   {
     id: 'show.reverse',
-    label: () => (viewState.reversed(ui.activePane) ? 'Normal Order' : 'Reversed Order'),
+    label: () =>
+      t(
+        viewState.reversed(ui.activePane)
+          ? 'action.show.reverse.normal'
+          : 'action.show.reverse.reversed',
+      ),
     group: 'Show',
     available: () => activePane() !== undefined,
     run: () => viewState.toggleReversed(ui.activePane),
@@ -1411,7 +1681,9 @@ export const actions: Action[] = [
   // ── F2-16 Commands: Search (Alt+F7, TC slot) ────────────────────────────
   {
     id: 'commands.search',
-    label: 'Search',
+    get label() {
+      return t('action.commands.search');
+    },
     group: 'Commands',
     shortcut: { key: 'F7', alt: true },
     run: () => searchStore.togglePanel(),
@@ -1423,7 +1695,8 @@ export const actions: Action[] = [
   // address bar, FER-456) sits beside Alt+F7 (Search) / Alt+B (BTM).
   {
     id: 'commands.diskUsage',
-    label: () => (duWorkspace.open ? 'Exit Disk Usage (back to Files)' : 'Disk Usage'),
+    label: () =>
+      t(duWorkspace.open ? 'action.commands.diskUsage.exit' : 'action.commands.diskUsage.open'),
     group: 'Commands',
     shortcut: { key: 'd', alt: true, shift: true },
     available: () => activePane() !== undefined,
@@ -1434,7 +1707,9 @@ export const actions: Action[] = [
   // for its goto events.
   {
     id: 'commands.searchSeparate',
-    label: 'Search in Separate Window',
+    get label() {
+      return t('action.commands.searchSeparate');
+    },
     group: 'Commands',
     available: () => activePane() !== undefined,
     run: () => {
@@ -1442,8 +1717,8 @@ export const actions: Action[] = [
       openSearchSeparate(pane?.path).catch((e: unknown) => {
         dialogs.open({
           kind: 'error',
-          title: 'Search in Separate Window',
-          message: e instanceof Error ? e.message : String(e),
+          title: t('title.searchSeparate'),
+          message: errorText(e),
         });
       });
     },
@@ -1451,7 +1726,7 @@ export const actions: Action[] = [
   // ── F2-17 Show: Quick View (Ctrl+Q, TC slot) ────────────────────────────
   {
     id: 'show.quickView',
-    label: () => (ui.quickViewOpen ? 'Close Quick View Panel' : 'Quick View Panel'),
+    label: () => t(ui.quickViewOpen ? 'action.show.quickView.close' : 'action.show.quickView.open'),
     group: 'Show',
     shortcut: ctrl('q'),
     run: () => {
@@ -1463,7 +1738,9 @@ export const actions: Action[] = [
   // file toggles Quick View (no backend work); a folder does nothing.
   {
     id: 'view.image',
-    label: 'View (image viewer / Quick View)',
+    get label() {
+      return t('action.view.image');
+    },
     group: 'Show',
     shortcut: { key: 'F3' },
     available: () => activePane() !== undefined,
@@ -1636,19 +1913,27 @@ export const menuGroups: {
  */
 export const menuSubmenus: Record<string, { label: string; ids: string[] }> = {
   'submenu:archive': {
-    label: 'Archive',
+    get label() {
+      return t('menu.archive');
+    },
     ids: ['file.pack', 'file.unpack', 'file.testArchive'],
   },
   'submenu:checksum': {
-    label: 'Checksums',
+    get label() {
+      return t('menu.checksum');
+    },
     ids: ['file.createChecksum', 'file.verifyChecksum', 'file.archiveChecksum'],
   },
   'submenu:splitEncode': {
-    label: 'Split & encode',
+    get label() {
+      return t('menu.splitEncode');
+    },
     ids: ['file.split', 'file.combine', 'file.encode', 'file.decode'],
   },
   'submenu:attributes': {
-    label: 'Attributes & properties',
+    get label() {
+      return t('menu.attributes');
+    },
     ids: [
       'file.attributes',
       'file.properties',
@@ -1862,6 +2147,12 @@ export function searchActions(query: string, list: Action[] = actions): Action[]
   const pool = list.filter(isEnabled);
   return rankMatches(pool, query, (a) => {
     const fields: MatchField[] = [{ text: labelOf(a) }];
+    // FER-610: an Indonesian user can type either language, and so can an English one.
+    for (const locale of LOCALES) {
+      if (locale === getLocale()) continue;
+      const other = withLocale(locale, () => labelOf(a));
+      if (other !== fields[0].text) fields.push({ text: other, weight: 0.85 });
+    }
     for (const k of a.keywords ?? ACTION_KEYWORDS[a.id] ?? []) {
       fields.push({ text: k, weight: 0.9 });
     }

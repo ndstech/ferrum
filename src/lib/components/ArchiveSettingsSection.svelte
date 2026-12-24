@@ -17,9 +17,11 @@
     type RarToolStatusState,
   } from '../ipc/archive';
   import { ui } from '../uiState.svelte';
+  import { t } from '../i18n/index.svelte';
+  import { errorText } from '../i18n/errors';
 
   let draftPath = $state('');
-  let probeStatus = $state<{ ok: boolean; message: string } | null>(null);
+  let probeStatus = $state<{ ok: boolean; message: () => string } | null>(null);
   let confirmState = $state<RarToolStatusState>('unset');
   /** FER-514: the path the backend has stored (shown in the status line, prefills the draft). */
   let storedPath = $state<string | null>(null);
@@ -53,15 +55,12 @@
       const detected = await archiveRarToolDetect();
       if (detected) {
         draftPath = detected;
-        probeStatus = { ok: true, message: `Ditemukan: ${detected}` };
+        probeStatus = { ok: true, message: () => t('rar.found', { path: detected }) };
       } else {
-        probeStatus = {
-          ok: false,
-          message: 'Rar.exe tidak ditemukan di lokasi standar Program Files.',
-        };
+        probeStatus = { ok: false, message: () => t('rar.notFound') };
       }
     } catch (e) {
-      probeStatus = { ok: false, message: e instanceof Error ? e.message : String(e) };
+      probeStatus = { ok: false, message: () => errorText(e) };
     } finally {
       busy = false;
     }
@@ -80,14 +79,11 @@
       await refreshStatus();
       probeStatus = {
         ok: true,
-        message:
-          value.length > 0
-            ? 'Path tersimpan. Jalankan "Tes" untuk memverifikasi WinRAR.'
-            : 'Pengaturan WinRAR dihapus.',
+        message: () => t(value.length > 0 ? 'rar.saved' : 'rar.removed'),
       };
     } catch (e) {
       // Includes the native dialog's No: nothing was stored.
-      probeStatus = { ok: false, message: e instanceof Error ? e.message : String(e) };
+      probeStatus = { ok: false, message: () => errorText(e) };
     } finally {
       busy = false;
     }
@@ -107,16 +103,16 @@
       if (res.ok) {
         probeStatus = {
           ok: true,
-          message: res.version ?? 'Rar.exe terverifikasi dan siap digunakan.',
+          message: () => res.version ?? t('rar.verified'),
         };
       } else {
         probeStatus = {
           ok: false,
-          message: res.reason ?? 'Gagal memverifikasi Rar.exe.',
+          message: () => res.reason ?? t('rar.verifyFailed'),
         };
       }
     } catch (e) {
-      probeStatus = { ok: false, message: e instanceof Error ? e.message : String(e) };
+      probeStatus = { ok: false, message: () => errorText(e) };
     } finally {
       busy = false;
     }
@@ -125,18 +121,14 @@
 
 <div class="archive-section" data-cat="Archive" data-testid="archive-settings-section">
   <div class="subHead">
-    <h3>Arsip</h3>
-    <p>Pengaturan alat pihak ketiga untuk pembuatan arsip RAR.</p>
+    <h3>{t('rar.title')}</h3>
+    <p>{t('rar.subtitle')}</p>
   </div>
 
   <div class="rowSplit">
     <div class="lbl">
-      <label for="rar-exe-path" class="name">Path WinRAR (Rar.exe)</label>
-      <div class="desc">
-        Lokasi file Rar.exe (CLI) dari instalasi WinRAR Anda. Mengubah path memunculkan dialog
-        konfirmasi sistem (bukan jendela web), lalu Ferrum memverifikasi file itu sebelum setiap
-        eksekusi.
-      </div>
+      <label for="rar-exe-path" class="name">{t('rar.path')}</label>
+      <div class="desc">{t('rar.path.desc')}</div>
     </div>
   </div>
 
@@ -162,7 +154,7 @@
         disabled={busy}
         data-testid="rar-detect-btn"
       >
-        Cari otomatis
+        {t('rar.detect')}
       </button>
       <button
         type="button"
@@ -171,7 +163,7 @@
         disabled={busy || draftPath.trim().length === 0}
         data-testid="rar-apply-btn"
       >
-        Pakai path ini
+        {t('rar.apply')}
       </button>
       {#if savedPath}
         <button
@@ -181,7 +173,7 @@
           disabled={busy}
           data-testid="rar-clear-btn"
         >
-          Hapus
+          {t('rar.clear')}
         </button>
       {/if}
       <button
@@ -190,11 +182,9 @@
         onclick={() => void probe()}
         disabled={busy || confirmState !== 'ready'}
         data-testid="rar-probe-btn"
-        title={confirmState === 'ready'
-          ? 'Menjalankan Rar.exe tersimpan untuk membaca versinya'
-          : 'Tersedia setelah path dikonfirmasi lewat "Pakai path ini"'}
+        title={t(confirmState === 'ready' ? 'rar.probe.ready' : 'rar.probe.notReady')}
       >
-        Tes
+        {t('rar.probe')}
       </button>
     </div>
   </div>
@@ -207,22 +197,14 @@
     class:error={confirmState === 'unconfirmed' || confirmState === 'changed'}
   >
     {#if confirmState === 'ready'}
-      ✓ Path terkonfirmasi dan siap digunakan: <span class="mono" data-testid="rar-status-path"
-        >{storedPath}</span
-      >
+      {t('rar.status.ready')} <span class="mono" data-testid="rar-status-path">{storedPath}</span>
     {:else if confirmState === 'unconfirmed'}
-      ✗ Path tersimpan tetapi BELUM dikonfirmasi (pengaturan lama) — Ferrum tidak akan
-      menjalankannya. Klik "Pakai path ini" untuk mengonfirmasi: <span
-        class="mono"
-        data-testid="rar-status-path">{storedPath}</span
-      >
+      {t('rar.status.unconfirmed')}
+      <span class="mono" data-testid="rar-status-path">{storedPath}</span>
     {:else if confirmState === 'changed'}
-      ✗ WinRAR berubah sejak dikonfirmasi; atur ulang di Settings: <span
-        class="mono"
-        data-testid="rar-status-path">{storedPath}</span
-      >
+      {t('rar.status.changed')} <span class="mono" data-testid="rar-status-path">{storedPath}</span>
     {:else}
-      Belum ada path WinRAR yang diatur; pembuatan arsip RAR nonaktif.
+      {t('rar.status.unset')}
     {/if}
   </p>
 
@@ -232,14 +214,11 @@
       role="status"
       data-testid="rar-probe-status"
     >
-      {probeStatus.ok ? '✓ ' : '✗ '}{probeStatus.message}
+      {probeStatus.ok ? '✓ ' : '✗ '}{probeStatus.message()}
     </p>
   {/if}
 
-  <p class="disclaimer">
-    Ferrum tidak menyertakan WinRAR. Membuat arsip RAR memakai WinRAR milik Anda; lisensi WinRAR
-    menjadi tanggung jawab Anda.
-  </p>
+  <p class="disclaimer">{t('rar.disclaimer')}</p>
 </div>
 
 <style>

@@ -25,6 +25,8 @@
   import { formatLabel, runPack, type PackFormat } from '../packService';
   import { dialog, roving } from '../dialogKit';
   import Mnemonic from './Mnemonic.svelte';
+  import { t, type MessageKey } from '../i18n/index.svelte';
+  import { errorText } from '../i18n/errors';
   import { loadSelectionFile, saveSelectionFile } from '../ipc/selectionFile';
   import { FsError } from '../ipc/types';
   import { isCancelledError } from '../ipc/archiveErrors';
@@ -76,12 +78,14 @@
   let packTarget = $state<string>('');
   let rarAvailable = $state(false);
   /** FER-579: "Ultra (text)" (7z PPMd) is offered for 7z only. */
-  const packLevelChoices = $derived<[string, string][]>([
-    ['store', '&Store'],
-    ['fast', '&Fast'],
-    ['normal', '&Normal'],
-    ['max', '&Maximum'],
-    ...(packFormat === 'sevenz' ? [['ultra-text', '&Ultra (text)'] as [string, string]] : []),
+  const packLevelChoices = $derived<[string, MessageKey][]>([
+    ['store', 'dialog.pack.level.store'],
+    ['fast', 'dialog.pack.level.fast'],
+    ['normal', 'dialog.pack.level.normal'],
+    ['max', 'dialog.pack.level.max'],
+    ...(packFormat === 'sevenz'
+      ? [['ultra-text', 'dialog.pack.level.ultraText'] as [string, MessageKey]]
+      : []),
   ]);
   const packFormats = $derived<PackFormat[]>(
     rarAvailable ? ['zip', 'sevenz', 'rar'] : ['zip', 'sevenz'],
@@ -132,8 +136,8 @@
       packFormat = 'zip';
       packTarget = withArchiveExt(packTarget, 'zip');
       error = reason
-        ? `WinRAR tidak tersedia (${reason}) — format dikembalikan ke ZIP.`
-        : 'WinRAR tidak tersedia — format dikembalikan ke ZIP.';
+        ? t('dialog.pack.rarUnavailableReason', { reason })
+        : t('dialog.pack.rarUnavailable');
     }
   }
 
@@ -206,7 +210,7 @@
             .catch((e) => {
               if (dialogs.current !== d) return;
               rarProbing = false;
-              rarUnavailable(e instanceof FsError ? e.message : undefined);
+              rarUnavailable(e instanceof FsError ? errorText(e) : undefined);
             });
           if (d.initialError) {
             error = d.initialError;
@@ -265,18 +269,7 @@
   });
 
   function testOutcomeLabel(st: ArchiveTestOutcome): string {
-    switch (st) {
-      case 'passed':
-        return 'Lulus';
-      case 'failed':
-        return 'Gagal (korup)';
-      case 'passwordRequired':
-        return 'Butuh password';
-      case 'unsupported':
-        return 'Tidak didukung';
-      case 'cancelled':
-        return 'Dibatalkan';
-    }
+    return t(`test.${st}`);
   }
 
   function formatMiB(bytes: number): string {
@@ -314,7 +307,7 @@
   }
 
   function fail(e: unknown) {
-    error = e instanceof FsError ? e.message : String(e);
+    error = errorText(e);
     busy = false;
   }
 
@@ -360,10 +353,12 @@
       if (applied.missing.length > 0) {
         dialogs.open({
           kind: 'error',
-          title: 'Load Selection',
-          message:
-            `Restored ${applied.selected.length} of ${saved.names.length} saved names; ` +
-            `${applied.missing.length} not found in this folder.`,
+          title: t('title.loadSelection'),
+          message: t('mark.restored', {
+            restored: applied.selected.length,
+            total: saved.names.length,
+            missing: applied.missing.length,
+          }),
         });
       }
     } catch (e) {
@@ -486,10 +481,10 @@
     const level = packLevel;
     // FER-578: Esc / Background docks the job; its outcome is then kept in the dock instead of
     // opening a dialog over whatever the user is doing now.
-    const flow = jobs.begin({ kind: 'pack', title: 'Pack', subject: target });
+    const flow = jobs.begin({ kind: 'pack', title: t('title.pack'), subject: target });
     dialogs
       .withProgress(
-        { title: 'Pack', archivePath: target },
+        { title: t('title.pack'), archivePath: target },
         (requestId) => runPack({ paths, target, format: fmt, requestId, level }),
         flow,
       )
@@ -498,22 +493,24 @@
         // the current dialog belongs to someone else (e.g. another job's password prompt).
         // `busy` is shared by every dialog; a docked pack must not reset another one's.
         if (!flow.docked) busy = false;
-        jobs.finish(flow, 'done', { summary: `Pack selesai: ${baseName(target)}` });
+        jobs.finish(flow, 'done', {
+          summary: t('dialog.pack.done', { name: baseName(target) }),
+        });
         activePane()?.refresh();
       })
       .catch((e) => {
         if (!flow.docked) busy = false;
         if (isCancelledError(e)) {
-          jobs.finish(flow, 'canceled', { summary: 'Pack dibatalkan' });
+          jobs.finish(flow, 'canceled', { summary: t('dialog.pack.cancelled') });
           return;
         }
-        const msg = e instanceof FsError ? e.message : String(e);
+        const msg = errorText(e);
         const reopen = () =>
           dialogs.open({ kind: 'pack', paths, target, format: fmt, initialError: msg });
         if (flow.docked) {
           jobs.finish(flow, 'failed', {
-            summary: `Pack gagal: ${baseName(target)}`,
-            result: { label: 'Lihat galat', open: reopen },
+            summary: t('dialog.pack.failed', { name: baseName(target) }),
+            result: { label: t('dialog.seeError'), open: reopen },
           });
         } else {
           jobs.finish(flow, 'failed', { silent: true });
@@ -523,7 +520,7 @@
   }
 
   function deleteSubject(paths: string[]): string {
-    return paths.length === 1 ? baseName(paths[0]!) : `${paths.length} items`;
+    return paths.length === 1 ? baseName(paths[0]!) : t('common.items', { count: paths.length });
   }
 
   /**
@@ -540,7 +537,7 @@
     const requestId = newDeleteRequestId();
     const flow = jobs.begin({
       kind: 'delete',
-      title: perm ? 'Delete permanently' : 'Delete',
+      title: t(perm ? 'title.deletePermanently' : 'title.delete'),
       subject: deleteSubject(paths),
     });
     jobs.attempt(flow, requestId);
@@ -564,7 +561,7 @@
           totalEntries: p.total,
           currentMember: p.currentName,
         });
-        flow.summary = `${p.done} of ${p.total} items`;
+        flow.summary = t('dialog.delete.progressItems', { done: p.done, total: p.total });
         if (delJob === flow) delProgress = p;
       });
       if (deleteChangedDisk(result)) {
@@ -581,8 +578,9 @@
           summary: deleteSummary(result),
           result: deleteHasProblems(result)
             ? {
-                label: 'Lihat hasil',
-                open: () => dialogs.open({ kind: 'error', title: 'Delete', message: problems }),
+                label: t('dialog.seeResult'),
+                open: () =>
+                  dialogs.open({ kind: 'error', title: t('title.delete'), message: problems }),
               }
             : undefined,
         });
@@ -600,14 +598,14 @@
     } catch (e) {
       const cancelled = isCancelledError(e);
       if (flow.docked) {
-        const msg = e instanceof FsError ? e.message : String(e);
+        const msg = errorText(e);
         jobs.finish(flow, cancelled ? 'canceled' : 'failed', {
-          summary: cancelled ? 'Delete cancelled' : 'Delete failed',
+          summary: t(cancelled ? 'delete.summary.cancelledShort' : 'delete.summary.failedShort'),
           result: cancelled
             ? undefined
             : {
-                label: 'Lihat galat',
-                open: () => dialogs.open({ kind: 'error', title: 'Delete', message: msg }),
+                label: t('dialog.seeError'),
+                open: () => dialogs.open({ kind: 'error', title: t('title.delete'), message: msg }),
               },
         });
       } else {
@@ -629,7 +627,7 @@
     dialogs.endDeleteRun();
     busy = false;
     dialogs.close();
-    toast.show('Delete running in the background (Alt+B)');
+    toast.show(t('toast.deleteBackground'));
   }
 
   function cancelDelete() {
@@ -739,77 +737,83 @@
     use:dialog={dialogOpts}
   >
     {#if d.kind === 'mkdir'}
-      <h2 id="dlg-title">New folder</h2>
+      <h2 id="dlg-title">{t('dialog.mkdir.title')}</h2>
       <p class="path mono">{d.parent}</p>
       <input
         bind:this={inputEl}
         bind:value={name}
-        placeholder="Folder name"
+        placeholder={t('dialog.mkdir.placeholder')}
         spellcheck="false"
         disabled={busy}
       />
     {:else if d.kind === 'newfile'}
-      <h2 id="dlg-title">New file</h2>
+      <h2 id="dlg-title">{t('dialog.newfile.title')}</h2>
       <p class="path mono">{d.parent}</p>
       <label>
-        <Mnemonic label="&File name" />
+        <Mnemonic label={t('dialog.newfile.label')} />
         <input
           bind:this={inputEl}
           bind:value={name}
-          placeholder="File name"
+          placeholder={t('dialog.newfile.placeholder')}
           spellcheck="false"
           disabled={busy}
         />
       </label>
     {:else if d.kind === 'rename'}
-      <h2 id="dlg-title">Rename</h2>
+      <h2 id="dlg-title">{t('dialog.rename.title')}</h2>
       <p class="path mono">{d.original}</p>
       <input
         bind:this={inputEl}
         bind:value={name}
-        placeholder="New name"
+        placeholder={t('dialog.rename.placeholder')}
         spellcheck="false"
         disabled={busy}
       />
     {:else if d.kind === 'copy' || d.kind === 'move'}
       <h2 id="dlg-title">
-        {d.kind === 'copy' ? 'Copy' : 'Move'}
-        {d.paths.length === 1 ? ' 1 item' : ` ${d.paths.length} items`}
+        {t(d.kind === 'copy' ? 'dialog.copy.title' : 'dialog.move.title', {
+          count: d.paths.length,
+        })}
       </h2>
       <p>
-        <span class="mono">{d.totalFiles}</span> files ·
+        <span class="mono">{d.totalFiles}</span>
+        {t('dialog.copy.files')} ·
         <span class="mono">{(d.totalBytes / 1024 / 1024).toFixed(1)}</span> MB →
         <span class="mono">{d.target}</span>
       </p>
       {#if d.conflicts.length > 0}
         <p class="error">
-          {d.conflicts.length} name conflict{d.conflicts.length === 1 ? '' : 's'} in the target.
+          {t('dialog.copy.conflicts', { count: d.conflicts.length })}
         </p>
         <ul class="list">
           {#each d.conflicts.slice(0, 4) as c (c.dest)}
             <li class="mono">{c.dest}</li>
           {/each}
         </ul>
-        <div class="policies" role="radiogroup" aria-label="Conflict policy" use:roving>
-          {#each [['skip', '&Skip'], ['overwrite', '&Overwrite'], ['overwriteOlder', 'Overwrite o&lder'], ['rename', '&Keep both']] as [val, label] (val)}
+        <div class="policies" role="radiogroup" aria-label={t('dialog.conflictPolicy')} use:roving>
+          {#each [['skip', 'dialog.policy.skip'], ['overwrite', 'dialog.policy.overwrite'], ['overwriteOlder', 'dialog.policy.overwriteOlder'], ['rename', 'dialog.policy.keepBoth']] as const as [val, label] (val)}
             <label class="check">
               <input type="radio" name="policy" bind:group={policy} value={val} disabled={busy} />
-              <Mnemonic {label} />
+              <Mnemonic label={t(label)} />
             </label>
           {/each}
         </div>
       {/if}
     {:else if d.kind === 'delete'}
-      <h2 id="dlg-title">{permanent ? 'Delete permanently' : 'Delete'}</h2>
+      <h2 id="dlg-title">
+        {t(permanent ? 'dialog.delete.titlePermanent' : 'dialog.delete.title')}
+      </h2>
       <p>
-        {d.paths.length === 1 ? 'Delete 1 item?' : `Delete ${d.paths.length} items?`}
-        {#if !permanent}<span class="dim">to Recycle Bin</span>{/if}
+        {t('dialog.delete.question', { count: d.paths.length })}
+        {#if !permanent}<span class="dim">{t('dialog.delete.toRecycleBin')}</span>{/if}
       </p>
       <ul class="list">
         {#each d.paths.slice(0, 5) as p (p)}
           <li class="mono">{p}</li>
         {/each}
-        {#if d.paths.length > 5}<li class="dim">… and {d.paths.length - 5} more</li>{/if}
+        {#if d.paths.length > 5}<li class="dim">
+            {t('common.andMore', { count: d.paths.length - 5 })}
+          </li>{/if}
       </ul>
       <label class="check">
         <input
@@ -817,7 +821,7 @@
           bind:checked={permanent}
           disabled={busy || deleteConfirmationBypassed}
         />
-        <Mnemonic label="&Permanently (skip Recycle Bin)" />
+        <Mnemonic label={t('dialog.delete.permanently')} />
       </label>
       {#if busy && delJob && delShowProgress && delProgress}
         <!-- FER-585: shown only when the delete takes longer than a moment. -->
@@ -826,7 +830,7 @@
         <div
           class="job-bar"
           role="progressbar"
-          aria-label="Delete progress"
+          aria-label={t('dialog.delete.progress')}
           aria-valuemin="0"
           aria-valuemax="100"
           aria-valuenow={pct ?? undefined}
@@ -835,16 +839,18 @@
           <div class="job-fill" style:width={pct === null ? undefined : `${pct}%`}></div>
         </div>
         <p class="job-meta" role="status">
-          {delProgress.done} / {delProgress.total} items
+          {t('dialog.delete.progressItems', { done: delProgress.done, total: delProgress.total })}
         </p>
         {#if delProgress.entries > 0}<p class="job-meta" data-testid="delete-progress-detail">
             {deleteProgressDetail(delProgress)}
           </p>{/if}
         {#if delProgress.currentName}<p class="path mono">{delProgress.currentName}</p>{/if}
-        {#if delJob.state === 'cancelling'}<p class="job-meta" role="status">Cancelling...</p>{/if}
+        {#if delJob.state === 'cancelling'}<p class="job-meta" role="status">
+            {t('dialog.cancelling')}
+          </p>{/if}
       {/if}
     {:else if d.kind === 'password'}
-      <h2 id="dlg-title">Password required</h2>
+      <h2 id="dlg-title">{t('dialog.password.title')}</h2>
       <p class="path mono">{d.archivePath}</p>
       {#if d.message}<p class="error" role="alert">{d.message}</p>{/if}
       <input
@@ -852,7 +858,7 @@
         bind:value={password}
         type="password"
         autocomplete="off"
-        placeholder="Archive password"
+        placeholder={t('dialog.password.placeholder')}
         disabled={busy}
       />
     {:else if d.kind === 'confirmDanger'}
@@ -863,25 +869,26 @@
           {#each d.items.slice(0, 5) as p, i (i)}
             <li class="mono">{p}</li>
           {/each}
-          {#if d.items.length > 5}<li class="dim">… and {d.items.length - 5} more</li>{/if}
+          {#if d.items.length > 5}<li class="dim">
+              {t('common.andMore', { count: d.items.length - 5 })}
+            </li>{/if}
         </ul>
       {/if}
     {:else if d.kind === 'restoreTarget'}
-      <h2 id="dlg-title">Restore to folder</h2>
-      <p>{d.count === 1 ? 'Restore 1 item to:' : `Restore ${d.count} items to:`}</p>
+      <h2 id="dlg-title">{t('dialog.restoreTarget.title')}</h2>
+      <p>{t('dialog.restoreTarget.question', { count: d.count })}</p>
       <input
         bind:this={inputEl}
         bind:value={name}
-        aria-label="Target folder"
-        placeholder="Folder path"
+        aria-label={t('dialog.restoreTarget.label')}
+        placeholder={t('dialog.restoreTarget.placeholder')}
         spellcheck="false"
       />
     {:else if d.kind === 'extractConflicts'}
       <!-- FER-368 (D21): ONE ask for the whole extraction batch. -->
-      <h2 id="dlg-title">{d.title ?? 'Extract conflicts'}</h2>
+      <h2 id="dlg-title">{d.title ?? t('dialog.extractConflicts.title')}</h2>
       <p>
-        {d.conflicts.length}
-        name conflict{d.conflicts.length === 1 ? '' : 's'} in
+        {t('dialog.extractConflicts.count', { count: d.conflicts.length })}
         <span class="mono">{d.target}</span>.
       </p>
       <ul class="list">
@@ -889,11 +896,11 @@
           <li class="mono">{c.destinationPath}</li>
         {/each}
         {#if d.conflicts.length > 20}
-          <li class="dim">… and {d.conflicts.length - 20} more</li>
+          <li class="dim">{t('common.andMore', { count: d.conflicts.length - 20 })}</li>
         {/if}
       </ul>
-      <div class="policies" role="radiogroup" aria-label="Conflict policy" use:roving>
-        {#each [['skip', '&Skip'], ['overwrite', '&Overwrite'], ['rename', '&Rename automatically']] as [val, label] (val)}
+      <div class="policies" role="radiogroup" aria-label={t('dialog.conflictPolicy')} use:roving>
+        {#each [['skip', 'dialog.policy.skip'], ['overwrite', 'dialog.policy.overwrite'], ['rename', 'dialog.policy.renameAuto']] as const as [val, label] (val)}
           <label class="check">
             <input
               type="radio"
@@ -902,17 +909,17 @@
               value={val}
               disabled={busy}
             />
-            <Mnemonic {label} />
+            <Mnemonic label={t(label)} />
           </label>
         {/each}
       </div>
     {:else if d.kind === 'pack'}
-      <h2 id="dlg-title">Pack to archive</h2>
+      <h2 id="dlg-title">{t('dialog.pack.title')}</h2>
       <p>
-        {d.paths.length === 1 ? 'Pack 1 item' : `Pack ${d.paths.length} items`} →
+        {t('dialog.pack.count', { count: d.paths.length })} →
         <span class="mono">{packTarget || d.target}</span>
       </p>
-      <p class="dim" id="pack-format-label">Format</p>
+      <p class="dim" id="pack-format-label">{t('dialog.pack.format')}</p>
       <div class="policies" role="radiogroup" aria-labelledby="pack-format-label" use:roving>
         {#each packFormats as fmtVal (fmtVal)}
           <label class="check">
@@ -929,9 +936,9 @@
         {/each}
       </div>
       {#if rarProbing}
-        <p class="dim" data-testid="rar-probing">Checking WinRAR…</p>
+        <p class="dim" data-testid="rar-probing">{t('dialog.pack.checkingRar')}</p>
       {/if}
-      <p class="dim" id="pack-level-label">Compression</p>
+      <p class="dim" id="pack-level-label">{t('dialog.pack.compression')}</p>
       <div class="policies" role="radiogroup" aria-labelledby="pack-level-label" use:roving>
         {#each packLevelChoices as [val, label] (val)}
           <label class="check">
@@ -946,22 +953,19 @@
               }}
               disabled={busy}
             />
-            <Mnemonic {label} />
+            <Mnemonic label={t(label)} />
           </label>
         {/each}
       </div>
       {#if packFormat === 'sevenz'}
         <p class="dim" data-testid="pack-ultra-text-hint">
-          {#if packTextSuggested}
-            Mostly text files: Ultra (text) gives the smallest 7z. It is slower and uses up to 192
-            MiB of memory.
-          {:else}
-            Ultra (text) is slower and best for text files (CSV, TXT, LOG, JSON, XML, SQL).
-          {/if}
+          {t(packTextSuggested ? 'dialog.pack.ultraSuggested' : 'dialog.pack.ultraHint')}
         </p>
       {/if}
     {:else if d.kind === 'selectGroup'}
-      <h2 id="dlg-title">{d.unselect ? 'Unselect Group' : 'Select Group'}</h2>
+      <h2 id="dlg-title">
+        {t(d.unselect ? 'dialog.unselectGroup.title' : 'dialog.selectGroup.title')}
+      </h2>
       <p class="path mono">{d.parent}</p>
       <input
         bind:this={inputEl}
@@ -971,15 +975,13 @@
         disabled={busy}
       />
       <p class="dim">
-        {groupMatchCount}
-        {groupMatchCount === 1 ? 'match' : 'matches'} in this folder
+        {t('dialog.selectGroup.matches', { count: groupMatchCount })}
       </p>
     {:else if d.kind === 'saveSelection'}
-      <h2 id="dlg-title">Save Selection To File</h2>
+      <h2 id="dlg-title">{t('dialog.saveSelection.title')}</h2>
       <p class="path mono">{d.parent}</p>
       <p>
-        Save {d.names.length}
-        selected {d.names.length === 1 ? 'name' : 'names'} (versioned JSON) into this folder.
+        {t('dialog.saveSelection.body', { count: d.names.length })}
       </p>
       <input
         bind:this={inputEl}
@@ -989,9 +991,9 @@
         disabled={busy}
       />
     {:else if d.kind === 'loadSelection'}
-      <h2 id="dlg-title">Load Selection From File</h2>
+      <h2 id="dlg-title">{t('dialog.loadSelection.title')}</h2>
       <p class="path mono">{d.parent}</p>
-      <p>Name of the selection file in this folder.</p>
+      <p>{t('dialog.loadSelection.body')}</p>
       <input
         bind:this={inputEl}
         bind:value={name}
@@ -1000,63 +1002,51 @@
         disabled={busy}
       />
     {:else if d.kind === 'showFilter'}
-      <h2 id="dlg-title">Custom Filter</h2>
+      <h2 id="dlg-title">{t('dialog.filter.title')}</h2>
       <p class="path mono">{d.parent}</p>
       <input
         bind:this={inputEl}
         bind:value={name}
-        placeholder="*.txt; report-??.csv — empty clears the filter"
+        placeholder={t('dialog.filter.placeholder')}
         spellcheck="false"
         disabled={busy}
       />
     {:else if d.kind === 'comment'}
-      <h2 id="dlg-title">Edit Comment</h2>
+      <h2 id="dlg-title">{t('dialog.comment.title')}</h2>
       <p class="path mono">{d.name}</p>
       <input
         bind:this={inputEl}
         bind:value={commentDraft}
-        placeholder="Comment — empty clears it (stored in this folder's .ferrum sidecar)"
+        placeholder={t('dialog.comment.placeholder')}
         spellcheck="false"
         disabled={busy}
       />
     {:else if d.kind === 'quitConfirm'}
-      <h2 id="dlg-title">Quit Ferrum?</h2>
+      <h2 id="dlg-title">{t('dialog.quit.title')}</h2>
       <p>
-        {d.operations}
-        {d.operations === 1 ? 'operation is' : 'operations are'} still running. Quitting now cancels the
-        pending work; partial files are removed where possible.
+        {t('dialog.quit.body', { count: d.operations })}
       </p>
     {:else if d.kind === 'fastScanOffer'}
-      <h2 id="dlg-title">Scan lebih cepat?</h2>
+      <h2 id="dlg-title">{t('dialog.scan.title')}</h2>
       {#if d.purpose === 'sync'}
-        <p>
-          Drive {d.volume}: memakai NTFS. Scan cepat membaca tabel file (MFT) langsung lewat helper
-          terpisah yang butuh izin admin (UAC), jadi pembacaan kedua folder jauh lebih singkat.
-          Ferrum sendiri tetap berjalan tanpa hak admin. Hasil yang akan dijalankan tetap diperiksa
-          ulang dengan scan biasa sebelum sync menulis apa pun.
-        </p>
+        <p>{t('dialog.scan.syncBody', { volume: d.volume })}</p>
         <p class="path mono">{d.root}</p>
         <p class="path mono">{d.rightRoot}</p>
       {:else}
         {#if d.indexAvailable}
           <p>
-            <strong>Instan (indeks):</strong> FerrumIndexer sudah mengindeks drive ini, jadi ukuran folder
-            langsung tersedia tanpa izin admin. Di mode Bersama, isi folder profil pengguna tidak ikut
-            dihitung.
+            <strong>{t('dialog.scan.indexHead')}</strong>
+            {t('dialog.scan.indexBody')}
           </p>
         {/if}
         {#if d.fastAvailable !== false}
-          <p>
-            Drive {d.volume}: memakai NTFS. Scan cepat membaca tabel file (MFT) langsung lewat
-            helper terpisah yang butuh izin admin (UAC), jadi biasanya selesai dalam hitungan detik.
-            Ferrum sendiri tetap berjalan tanpa hak admin.
-          </p>
+          <p>{t('dialog.scan.fastBody', { volume: d.volume })}</p>
         {/if}
         <p class="path mono">{d.root}</p>
       {/if}
       <label class="check">
         <input type="checkbox" bind:checked={fastDontAsk} />
-        <Mnemonic label="&Jangan tanya lagi (selalu scan biasa; aktifkan lagi di Settings)" />
+        <Mnemonic label={t('dialog.scan.dontAsk')} />
       </label>
     {:else if d.kind === 'archiveProgress'}
       <!-- FER-79: running extract / Test Archive job. Batal and Esc cancel it. -->
@@ -1066,7 +1056,7 @@
       <div
         class="job-bar"
         role="progressbar"
-        aria-label="Progres arsip"
+        aria-label={t('dialog.progress.label')}
         aria-valuemin="0"
         aria-valuemax="100"
         aria-valuenow={pct ?? undefined}
@@ -1079,34 +1069,37 @@
       </div>
       <p class="job-meta">
         {formatMiB(d.processedBytes)}{d.totalBytes ? ` / ${formatMiB(d.totalBytes)}` : ''}
-        · {d.processedEntries}{d.totalEntries ? ` / ${d.totalEntries}` : ''} anggota
+        · {d.processedEntries}{d.totalEntries ? ` / ${d.totalEntries}` : ''}
+        {t('dialog.progress.members')}
         {#if d.writtenEntries !== undefined}
-          · {d.writtenEntries} ditulis
+          · {t('dialog.progress.written', { count: d.writtenEntries })}
         {/if}
         {#if d.skippedEntries !== undefined && d.skippedEntries > 0}
-          · {d.skippedEntries} dilewati
+          · {t('dialog.progress.skipped', { count: d.skippedEntries })}
         {/if}
       </p>
       {#if d.currentMember}<p class="path mono">{d.currentMember}</p>{/if}
-      {#if d.cancelling}<p class="job-meta" role="status">Membatalkan...</p>{/if}
+      {#if d.cancelling}<p class="job-meta" role="status">
+          {t('dialog.progress.cancelling')}
+        </p>{/if}
     {:else if d.kind === 'multipart'}
       <!-- FER-75: a volume that cannot be used alone. -->
-      <h2 id="dlg-title">Arsip multipart</h2>
+      <h2 id="dlg-title">{t('dialog.multipart.title')}</h2>
       <p class="path mono">{d.archivePath}</p>
       {#if d.info.kind === 'notFirst'}
-        <p>Ini bagian {d.info.part} dari arsip multipart.</p>
+        <p>{t('dialog.multipart.part', { part: d.info.part })}</p>
         {#if d.info.firstExists}
-          <p>Buka bagian pertama: <span class="mono">{d.info.firstName}</span></p>
+          <p>
+            {t('dialog.multipart.openFirstNamed')} <span class="mono">{d.info.firstName}</span>
+          </p>
         {:else}
           <p>
-            Bagian pertama (<span class="mono">{d.info.firstName}</span>) tidak ditemukan di folder
-            ini.
+            {t('dialog.multipart.firstMissingBefore')}<span class="mono">{d.info.firstName}</span
+            >{t('dialog.multipart.firstMissingAfter')}
           </p>
         {/if}
       {:else if d.info.kind === 'missing'}
-        <p>
-          Bagian arsip multipart hilang. Ekstrak dan tes ditolak supaya tidak ada hasil sebagian.
-        </p>
+        <p>{t('dialog.multipart.missing')}</p>
         <ul class="tr-fail">
           {#each d.info.missing as m (m)}<li class="mono">{m}</li>{/each}
         </ul>
@@ -1116,15 +1109,16 @@
       <p style="white-space: pre-wrap;">{d.message}</p>
     {:else if d.kind === 'testReport'}
       <h2 id="dlg-title">{d.title}</h2>
-      <ul class="test-report" aria-label="Hasil tes arsip">
+      <ul class="test-report" aria-label={t('dialog.test.results')}>
         {#each d.reports as r (r.archivePath)}
           <li class={`tr tr-${r.status}`}>
             <div class="tr-head">
               <span class="tr-badge">{testOutcomeLabel(r.status)}</span>
               <span class="tr-name mono">{fileNameOf(r.archivePath)}</span>
               <span class="tr-meta"
-                >{r.passed}/{r.total} anggota{r.durationMs !== undefined
-                  ? ` · ${(r.durationMs / 1000).toFixed(2)} dtk`
+                >{t('dialog.test.members', { passed: r.passed, total: r.total })}{r.durationMs !==
+                undefined
+                  ? ` · ${t('dialog.test.seconds', { seconds: (r.durationMs / 1000).toFixed(2) })}`
                   : ''}</span
               >
             </div>
@@ -1142,13 +1136,13 @@
         {/each}
       </ul>
     {:else if d.kind === 'extractSummary'}
-      <h2 id="dlg-title">{d.title ?? 'Ekstrak selesai'}</h2>
+      <h2 id="dlg-title">{d.title ?? t('extract.done')}</h2>
       {#if d.target}<p class="path mono">{d.target}</p>{/if}
       <div class="extract-summary">
-        <p>Ditulis: {d.written} berkas</p>
-        <p>Dilewati: {d.skipped} berkas</p>
+        <p>{t('dialog.summary.written', { count: d.written })}</p>
+        <p>{t('dialog.summary.skipped', { count: d.skipped })}</p>
         {#if d.renamed !== undefined}
-          <p>Dinamai ulang: {d.renamed} berkas</p>
+          <p>{t('dialog.summary.renamed', { count: d.renamed })}</p>
         {/if}
       </div>
     {/if}
@@ -1158,31 +1152,33 @@
     {#if d.kind === 'archiveProgress'}
       <div class="actions">
         <button class="ghost" onclick={() => dialogs.cancelArchiveJob()} disabled={d.cancelling}>
-          Batal
+          {t('dialog.progress.cancel')}
         </button>
         <!-- FER-578: Esc does the same; the job keeps running in the dock (Alt+B). -->
         <button
           class="primary"
           data-autofocus
           data-testid="job-background"
-          title="Lanjutkan di latar belakang (Esc)"
+          title={t('dialog.progress.backgroundTitle')}
           onclick={() => dialogs.sendToBackground()}
         >
-          <Mnemonic label="Back&ground" />
+          <Mnemonic label={t('dialog.background')} />
         </button>
       </div>
     {:else if d.kind === 'multipart'}
       <div class="actions">
-        <button class="ghost" onclick={() => dialogs.close()}>Tutup</button>
+        <button class="ghost" onclick={() => dialogs.close()}>{t('dialog.multipart.close')}</button>
         {#if d.info.kind === 'notFirst' && d.info.firstExists}
           <button class="primary" onclick={() => dialogs.openFirstPart()}>
-            Buka bagian pertama
+            {t('dialog.multipart.openFirst')}
           </button>
         {/if}
       </div>
     {:else if d.kind === 'extractSummary'}
       <div class="actions">
-        <button class="primary" onclick={() => dialogs.close()}>Tutup</button>
+        <button class="primary" onclick={() => dialogs.close()}
+          >{t('dialog.multipart.close')}</button
+        >
       </div>
     {:else if d.kind !== 'error' && d.kind !== 'testReport'}
       <div class="actions">
@@ -1191,7 +1187,7 @@
           data-autofocus={d.kind === 'quitConfirm' ? '' : undefined}
           onclick={() => (d.kind === 'delete' && busy && delJob ? cancelDelete() : dialogs.close())}
           disabled={(busy && !(d.kind === 'delete' && delJob && delShowProgress)) ||
-            delJob?.state === 'cancelling'}>Cancel</button
+            delJob?.state === 'cancelling'}>{t('common.cancel')}</button
         >
         {#if d.kind === 'mkdir'}
           <button
@@ -1199,7 +1195,7 @@
             onclick={() => void submitMkdir(d.parent)}
             disabled={busy || !name.trim()}
           >
-            <Mnemonic label="&Create" />
+            <Mnemonic label={t('dialog.create')} />
           </button>
         {:else if d.kind === 'newfile'}
           <button
@@ -1207,7 +1203,7 @@
             onclick={() => void submitNewFile(d.parent)}
             disabled={busy || !name.trim()}
           >
-            <Mnemonic label="&Create" />
+            <Mnemonic label={t('dialog.create')} />
           </button>
         {:else if d.kind === 'rename'}
           <button
@@ -1215,7 +1211,7 @@
             onclick={() => void submitRename(d.path)}
             disabled={busy || !name.trim()}
           >
-            <Mnemonic label="&Rename" />
+            <Mnemonic label={t('dialog.rename.confirm')} />
           </button>
         {:else if d.kind === 'password'}
           <button
@@ -1223,7 +1219,7 @@
             onclick={() => submitPassword(d.retry)}
             disabled={busy || !password}
           >
-            <Mnemonic label="&Unlock" />
+            <Mnemonic label={t('dialog.password.confirm')} />
           </button>
         {:else if d.kind === 'pack'}
           <button
@@ -1231,7 +1227,7 @@
             onclick={() => void submitPack(d.paths, packTarget || d.target, packFormat)}
             disabled={busy || rarProbePending}
           >
-            <Mnemonic label="&Pack" />
+            <Mnemonic label={t('dialog.pack.confirm')} />
           </button>
         {:else if d.kind === 'extractConflicts'}
           <!-- FER-368: the single whole-batch decision (apply-all inherent). -->
@@ -1240,7 +1236,7 @@
             onclick={() => dialogs.confirmExtractConflicts(extractPolicy)}
             disabled={busy}
           >
-            <Mnemonic label={d.confirmLabel ?? '&Extract'} />
+            <Mnemonic label={d.confirmLabel ?? t('dialog.extract.confirm')} />
           </button>
         {:else if d.kind === 'confirmDanger'}
           <button class="primary danger" onclick={() => submitDanger(d.run)}>
@@ -1252,7 +1248,7 @@
             onclick={() => submitRestoreTarget(d.run)}
             disabled={!name.trim()}
           >
-            <Mnemonic label="&Continue" />
+            <Mnemonic label={t('dialog.continue')} />
           </button>
         {:else if d.kind === 'copy' || d.kind === 'move'}
           <button
@@ -1260,7 +1256,9 @@
             onclick={() => void submitCopy(d.kind, d.paths, d.target, d.clipboardSequence)}
             disabled={busy || (d.conflicts.length > 0 && policy === 'ask')}
           >
-            <Mnemonic label={d.kind === 'copy' ? '&Copy' : '&Move'} />
+            <Mnemonic
+              label={t(d.kind === 'copy' ? 'dialog.copy.confirm' : 'dialog.move.confirm')}
+            />
           </button>
         {:else if d.kind === 'selectGroup'}
           <button
@@ -1268,7 +1266,7 @@
             onclick={() => submitSelectGroup(d.unselect)}
             disabled={busy || !name.trim()}
           >
-            <Mnemonic label={d.unselect ? '&Unselect' : '&Select'} />
+            <Mnemonic label={t(d.unselect ? 'dialog.unselect.confirm' : 'dialog.select.confirm')} />
           </button>
         {:else if d.kind === 'saveSelection'}
           <button
@@ -1276,39 +1274,40 @@
             onclick={() => void submitSaveSelection(d.parent, d.names)}
             disabled={busy}
           >
-            <Mnemonic label="&Save" />
+            <Mnemonic label={t('dialog.save')} />
           </button>
         {:else if d.kind === 'loadSelection'}
           <button class="primary" onclick={() => void submitLoadSelection(d)} disabled={busy}>
-            <Mnemonic label="&Load" />
+            <Mnemonic label={t('dialog.load')} />
           </button>
         {:else if d.kind === 'showFilter'}
           <button class="primary" onclick={submitShowFilter} disabled={busy}
-            ><Mnemonic label="&Filter" /></button
+            ><Mnemonic label={t('dialog.filter.confirm')} /></button
           >
         {:else if d.kind === 'comment'}
           <button class="primary" onclick={() => void submitComment(d.path)} disabled={busy}>
-            <Mnemonic label="&Save" />
+            <Mnemonic label={t('dialog.save')} />
           </button>
         {:else if d.kind === 'quitConfirm'}
-          <button class="primary danger" onclick={confirmQuit}>Quit &amp; cancel</button>
+          <button class="primary danger" onclick={confirmQuit}>{t('dialog.quit.confirm')}</button>
         {:else if d.kind === 'fastScanOffer'}
           <button
             class="ghost"
             bind:this={safeScanBtn}
-            onclick={() => d.choose('normal', fastDontAsk)}><Mnemonic label="Scan &biasa" /></button
+            onclick={() => d.choose('normal', fastDontAsk)}
+            ><Mnemonic label={t('dialog.scan.normal')} /></button
           >
           {#if d.fastAvailable !== false}
             <button
               class={d.indexAvailable ? 'ghost' : 'primary'}
               onclick={() => d.choose('fast', fastDontAsk)}
             >
-              <Mnemonic label="Scan &cepat (admin)" />
+              <Mnemonic label={t('dialog.scan.fast')} />
             </button>
           {/if}
           {#if d.indexAvailable}
             <button class="primary" onclick={() => d.choose('index', fastDontAsk)}>
-              <Mnemonic label="&Instan (indeks)" />
+              <Mnemonic label={t('dialog.scan.index')} />
             </button>
           {/if}
         {:else}
@@ -1316,20 +1315,20 @@
             <button
               class="primary"
               data-testid="job-background"
-              title="Continue in the background (Esc)"
+              title={t('dialog.background.title')}
               onclick={() => deleteToBackground()}
             >
-              <Mnemonic label="Back&ground" />
+              <Mnemonic label={t('dialog.background')} />
             </button>
           {/if}
           <button class="primary danger" onclick={() => void submitDelete(d.paths)} disabled={busy}>
-            {permanent ? 'Delete permanently' : 'Delete'}
+            {t(permanent ? 'dialog.delete.confirmPermanent' : 'dialog.delete.confirm')}
           </button>
         {/if}
       </div>
     {:else}
       <div class="actions">
-        <button class="primary" onclick={() => dialogs.close()}>OK</button>
+        <button class="primary" onclick={() => dialogs.close()}>{t('common.ok')}</button>
       </div>
     {/if}
   </div>

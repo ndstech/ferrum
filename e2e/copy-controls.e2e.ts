@@ -126,24 +126,24 @@ test.describe('FER-471 copy thread controls (mock IPC)', () => {
 
   test('the progress panel steps threads, toggles Otomatis and changes priority live', async () => {
     await page.getByTitle('Operations').click();
-    const group = page.getByRole('group', { name: 'Kontrol thread copy' });
+    const group = page.getByRole('group', { name: 'Copy thread controls' });
     await expect(group).toBeVisible();
     await expect(page.getByTestId('copy-threads')).toHaveText('4');
-    await expect(page.getByLabel('Otomatis')).toBeChecked();
+    await expect(page.getByLabel('Automatic')).toBeChecked();
 
-    await page.getByLabel('Tambah thread').click();
+    await page.getByLabel('More threads').click();
     await expect(page.getByTestId('copy-threads')).toHaveText('5');
-    await expect(page.getByLabel('Otomatis')).not.toBeChecked();
+    await expect(page.getByLabel('Automatic')).not.toBeChecked();
 
-    await page.getByLabel('Kurangi thread').click();
-    await page.getByLabel('Kurangi thread').click();
+    await page.getByLabel('Fewer threads').click();
+    await page.getByLabel('Fewer threads').click();
     await expect(page.getByTestId('copy-threads')).toHaveText('3');
 
-    await page.getByLabel('Prioritas copy').selectOption('background');
-    await expect(page.getByLabel('Prioritas copy')).toHaveValue('background');
+    await page.getByLabel('Copy priority').selectOption('background');
+    await expect(page.getByLabel('Copy priority')).toHaveValue('background');
 
-    await page.getByLabel('Otomatis').check();
-    await expect(page.getByLabel('Otomatis')).toBeChecked();
+    await page.getByLabel('Automatic').check();
+    await expect(page.getByLabel('Automatic')).toBeChecked();
 
     const calls = await page.evaluate(
       () => (window as unknown as { __adjustCalls: unknown[] }).__adjustCalls,
@@ -161,8 +161,8 @@ test.describe('FER-471 copy thread controls (mock IPC)', () => {
     await page.keyboard.press('Control+,');
     const dialog = page.getByRole('dialog', { name: 'Settings' });
     await expect(dialog).toBeVisible();
-    await dialog.getByRole('combobox', { name: 'Thread copy' }).selectOption('8');
-    await dialog.getByRole('combobox', { name: 'Prioritas copy' }).selectOption('background');
+    await dialog.getByRole('combobox', { name: 'Copy threads' }).selectOption('8');
+    await dialog.getByRole('combobox', { name: 'Copy priority' }).selectOption('background');
     await expect
       .poll(async () => {
         const raw = await page.evaluate((k) => window.localStorage.getItem(k), PREFS_KEY);
@@ -174,7 +174,7 @@ test.describe('FER-471 copy thread controls (mock IPC)', () => {
     await page.waitForSelector('[data-pane="0"] .row[data-path]', { state: 'attached' });
     await page.keyboard.press('Control+,');
     const again = page.getByRole('dialog', { name: 'Settings' });
-    await expect(again.getByRole('combobox', { name: 'Thread copy' })).toHaveValue('8');
-    await expect(again.getByRole('combobox', { name: 'Prioritas copy' })).toHaveValue('background');
+    await expect(again.getByRole('combobox', { name: 'Copy threads' })).toHaveValue('8');
+    await expect(again.getByRole('combobox', { name: 'Copy priority' })).toHaveValue('background');
   });
 });

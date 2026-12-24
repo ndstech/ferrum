@@ -9,6 +9,7 @@
   import { activePane } from '../stores/panesRegistry.svelte';
   import type { RetentionDays } from '../ipc/activity';
   import { dialog, roving } from '../dialogKit';
+  import { t } from '../i18n/index.svelte';
 
   const choices: RetentionDays[] = [7, 30, 90];
   let busy = $state(false);
@@ -32,7 +33,13 @@
       void guard(() => activity.setRetention(days)); // keeping more deletes nothing
       return;
     }
-    void guard(() => activityPage.requestScope('retention', `retensi ${days} hari`, String(days)));
+    void guard(() =>
+      activityPage.requestScope(
+        'retention',
+        t('privacy.retentionLabel', { count: days }),
+        String(days),
+      ),
+    );
   }
 
   function excludeActive() {
@@ -44,26 +51,26 @@
   function scopeTitle(scope: string): string {
     switch (scope) {
       case 'all':
-        return 'Hapus semua riwayat activity';
+        return t('privacy.scope.all');
       case 'forget':
-        return 'Lupakan item ini';
+        return t('privacy.scope.forget');
       case 'exclude':
-        return 'Kecualikan folder dari pencatatan';
+        return t('privacy.scope.exclude');
       default:
-        return 'Perpendek retensi';
+        return t('privacy.scope.retention');
     }
   }
 
   function scopeEffect(scope: string): string {
     switch (scope) {
       case 'exclude':
-        return 'Folder dan subfoldernya tidak dicatat lagi; riwayat yang sudah ada di dalamnya dihapus.';
+        return t('privacy.effect.exclude');
       case 'retention':
-        return 'Riwayat lebih lama dari batas baru dihapus permanen dari database lokal.';
+        return t('privacy.effect.retention');
       case 'forget':
-        return 'Riwayat dan statistik item ini dihapus. Tanda sembunyi ikut hilang.';
+        return t('privacy.effect.forget');
       default:
-        return 'Semua riwayat dan statistik dihapus. Pengaturan tetap.';
+        return t('privacy.effect.all');
     }
   }
 
@@ -91,11 +98,9 @@
       onchange={(e) =>
         void guard(() => activity.setRecording((e.currentTarget as HTMLInputElement).checked))}
     />
-    Catat folder & file yang diakses di Ferrum
+    {t('privacy.record')}
   </label>
-  <p class="note">
-    Jeda: mematikan pencatatan baru di semua jendela. Riwayat yang ada tetap tersimpan.
-  </p>
+  <p class="note">{t('privacy.record.note')}</p>
 
   <label class="check">
     <input
@@ -103,14 +108,11 @@
       checked={activity.privateSession}
       onchange={(e) => activity.setPrivateSession((e.currentTarget as HTMLInputElement).checked)}
     />
-    Sesi privat (hanya jendela ini)
+    {t('privacy.private')}
   </label>
-  <p class="note">
-    Jendela ini tidak mencatat apa pun dan tidak menampilkan saran dari riwayat. Jendela lain tidak
-    terpengaruh; hilang saat jendela ditutup.
-  </p>
+  <p class="note">{t('privacy.private.note')}</p>
 
-  <div class="rowTitle" id="retention-label">Retensi riwayat</div>
+  <div class="rowTitle" id="retention-label">{t('privacy.retention')}</div>
   <!-- select: false - arrowing onto a shorter retention must not open the delete confirmation. -->
   <div
     class="segmented"
@@ -126,32 +128,26 @@
         disabled={busy}
         onclick={() => chooseRetention(d)}
       >
-        {d} hari
+        {t('privacy.days', { count: d })}
       </button>
     {/each}
   </div>
-  <p class="note">
-    Disimpan lokal di perangkat ini, tidak pernah dikirim ke mana pun. Memperpendek retensi
-    menghapus riwayat lama setelah Anda konfirmasi.
-  </p>
+  <p class="note">{t('privacy.retention.note')}</p>
 
-  <div class="rowTitle">Hapus</div>
+  <div class="rowTitle">{t('privacy.delete')}</div>
   <div class="privacyRow">
     <button class="privacyBtn" disabled={busy || !activePane()?.path} onclick={excludeActive}>
-      Kecualikan folder aktif
+      {t('privacy.exclude')}
     </button>
     <button
       class="privacyBtn danger"
       disabled={busy}
-      onclick={() => void guard(() => activityPage.requestScope('all', 'semua riwayat'))}
+      onclick={() => void guard(() => activityPage.requestScope('all', t('privacy.allLabel')))}
     >
-      Hapus semua riwayat activity
+      {t('privacy.deleteAll')}
     </button>
   </div>
-  <p class="note">
-    Sembunyikan dan Lupakan per item ada di halaman Activity. Hapus/kecualikan tidak menghapus file
-    asli maupun Favorites.
-  </p>
+  <p class="note">{t('privacy.delete.note')}</p>
 
   {#if pending}
     <div
@@ -166,15 +162,17 @@
       <div class="scopeTitle" id="scope-title">{scopeTitle(pending.scope)}</div>
       <div id="scope-desc" aria-live="polite">
         {#if pending.busy || pending.preview === null}
-          {pending.busy ? 'Menghitung cakupan…' : 'Pratinjau tidak tersedia.'}
+          {t(pending.busy ? 'privacy.computing' : 'privacy.noPreview')}
         {:else}
           {#if pending.refreshed}
-            <strong>Data berubah di jendela lain; cakupan dihitung ulang.</strong>
+            <strong>{t('privacy.refreshed')}</strong>
           {/if}
           <p class="scopeCount">
-            Target: <span class="mono">{pending.label}</span><br />
-            {pending.preview.items}{pending.preview.truncated ? '+' : ''} item ·
-            {pending.preview.episodes} kunjungan akan dihapus dari riwayat.
+            {t('privacy.target')} <span class="mono">{pending.label}</span><br />
+            {t('privacy.counts', {
+              items: `${pending.preview.items}${pending.preview.truncated ? '+' : ''}`,
+              episodes: pending.preview.episodes,
+            })}
           </p>
           {#if pending.preview.sample.length > 0}
             <ul class="sample">
@@ -182,21 +180,21 @@
             </ul>
           {/if}
           <p class="note">
-            {scopeEffect(pending.scope)} Favorites ({pending.preview.favoritesKept}) dan file asli
-            tidak tersentuh.
+            {scopeEffect(pending.scope)}
+            {t('privacy.kept', { count: pending.preview.favoritesKept })}
           </p>
         {/if}
       </div>
       <div class="privacyRow">
         <button class="privacyBtn" data-autofocus onclick={() => activityPage.cancelScope()}>
-          Batal
+          {t('privacy.cancel')}
         </button>
         <button
           class="privacyBtn danger armed"
           disabled={busy || pending.busy || pending.preview === null}
           onclick={() => void confirm()}
         >
-          Konfirmasi
+          {t('privacy.confirm')}
         </button>
       </div>
     </div>
