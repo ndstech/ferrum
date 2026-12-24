@@ -81,6 +81,15 @@ disconnected" and offers to go home. Running transfers fail with that reason and
   be copied into that folder.
 - A reset or removal that happens between the check of an object id and its use is not caught
   (a window of microseconds).
+- A device file named like a Windows short name (`LONGFI~1.TXT`) can match the short name of another
+  file on disk. That file is replaced only after choosing Overwrite.
+- The guard in front of the other commands looks at path-like argument values, not at object keys or
+  at paths inside a JSON string. No command outside `portable_*` can reach a device, and
+  `validate_path` refuses `mtp:` as a second layer.
+- The guard also refuses any text argument that starts with `mtp:/` or `mtp:\`, for example a search
+  for exactly that.
+- A target folder swapped for a junction during a copy is followed for the items copied after the
+  swap. That needs someone who can already write to the target folder.
 
 ## Manual test checklist (owner, Android phone)
 
