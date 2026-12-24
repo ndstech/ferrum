@@ -274,6 +274,7 @@ fn worker_loop(inner: Arc<(Mutex<QueueInner>, Condvar)>, sink: ProgressSink) {
             }
         };
 
+        let _busy = crate::busy::enter(crate::busy::Job::Queue); // FER-609
         run_job(&inner, &next_id, &sink);
     }
 }

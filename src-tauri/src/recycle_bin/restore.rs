@@ -230,6 +230,7 @@ pub fn restore(
     policy: Policy,
     conflict_ids: &[String],
 ) -> RestoreReport {
+    let _busy = crate::busy::enter(crate::busy::Job::RecycleBin); // FER-609
     restore_with(roots, ids, target_dir, policy, conflict_ids, false)
 }
 

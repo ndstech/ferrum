@@ -4,6 +4,7 @@ pub mod activity_chat_tool;
 pub mod activity_matcher;
 pub mod activity_service;
 pub mod ai;
+pub mod app_update;
 pub mod archive_cancel;
 pub mod archive_contract;
 pub mod archive_create_test;
@@ -18,6 +19,7 @@ pub mod archive_sevenz;
 pub mod archive_zip;
 pub mod automation;
 pub mod branch_view;
+pub mod busy;
 pub mod clipboard_files;
 pub mod close_guard;
 pub mod codecs;
@@ -210,6 +212,9 @@ pub fn run() {
             ipc::enqueue_combine_parts,
             ipc::watch_start,
             ipc::watch_stop,
+            app_update::app_update_status,
+            app_update::app_update_check,
+            app_update::app_update_install,
             ipc::load_prefs,
             ipc::save_prefs,
             ipc::activity_record_visit,
@@ -365,6 +370,7 @@ pub fn run() {
                 }
             }
             shell_integration::setup(app.handle(), startup_open);
+            app_update::setup(app.handle()); // FER-609
             if test_profile.is_some() {
                 eprintln!(
                     "ferrum: test profile active (FERRUM_PROFILE_DIR); real profile and AI key untouched"
