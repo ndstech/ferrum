@@ -1005,6 +1005,13 @@ export const actions: Action[] = [
     run: () => (ui.activityOpen = true),
   },
   {
+    id: 'recycle.open',
+    label: 'Recycle Bin',
+    group: 'Navigate',
+    run: () => (ui.recycleBinOpen = true),
+    keywords: ['recycle', 'trash', 'deleted', 'restore', 'sampah', 'pulihkan'],
+  },
+  {
     id: 'sync.profiles.open',
     label: 'Sync & Backup: Sync profiles',
     group: 'Commands',

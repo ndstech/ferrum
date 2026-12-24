@@ -6,6 +6,7 @@
   import { view } from '../stores/viewStore.svelte';
   import { ui } from '../uiState.svelte';
   import FileGrid from './FileGrid.svelte';
+  import HoverPreview from './HoverPreview.svelte';
   import type { ThumbSize } from '../stores/viewStateStore.svelte';
   import { contextMenu, type ContextMenuItem } from '../stores/contextMenuStore.svelte';
   import { agentSubmenuItem } from '../ai/agentTerminal';
@@ -722,6 +723,7 @@
 </div>
 
 <ContextMenu owner={menuOwner} />
+<HoverPreview container={bodyEl} {rows} />
 
 <style>
   .head {

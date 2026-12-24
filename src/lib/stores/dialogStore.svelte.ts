@@ -200,8 +200,22 @@ export type Dialog =
       indexAvailable?: boolean;
       choose: (mode: 'fast' | 'normal' | 'index' | null, dontAskAgain: boolean) => void;
     }
+  /** FER-601: a destructive action that always asks first (Recycle Bin delete / empty). */
+  | {
+      kind: 'confirmDanger';
+      title: string;
+      message: string;
+      items: string[];
+      confirmLabel: string;
+      run: () => void;
+    }
+  /** FER-601: pick the folder a Recycle Bin restore goes to. */
+  | { kind: 'restoreTarget'; count: number; initial: string; run: (dir: string) => void }
   | {
       kind: 'extractConflicts';
+      /** FER-601: a restore reuses this ask with its own heading and button. */
+      title?: string;
+      confirmLabel?: string;
       target: string;
       conflicts: ArchivePreflightConflict[];
       run: (policy: 'skip' | 'overwrite' | 'rename') => void;

@@ -61,6 +61,7 @@ pub mod profile;
 pub mod properties;
 pub mod protected_dirs;
 pub mod recent_files;
+pub mod recycle_bin;
 pub mod recycle_gate;
 pub mod rename_batch;
 pub mod search;
@@ -133,6 +134,11 @@ pub fn run() {
             ipc::delete_entries,
             ipc::delete_start,
             ipc::delete_cancel,
+            recycle_bin::commands::recycle_list,
+            recycle_bin::commands::recycle_restore_plan,
+            recycle_bin::commands::recycle_restore,
+            recycle_bin::commands::recycle_delete,
+            recycle_bin::commands::recycle_empty,
             ipc::ai_recycle_check,
             ipc::ai_delete_to_recycle,
             ipc::ai_tree_census,

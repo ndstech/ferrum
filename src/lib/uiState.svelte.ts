@@ -151,6 +151,8 @@ class UiState {
   syncProfilesOpen: boolean = $state(false);
   /** Sync & Backup > Automation page (Automation P1.5); reachable only behind the feature flag. */
   automationOpen: boolean = $state(false);
+  /** FER-601: the Recycle Bin view, a full page like Activity. */
+  recycleBinOpen: boolean = $state(false);
   /** Global "show hidden files" (D08) — one switch for both panes. */
   showHidden: boolean = $state(false);
   /** Comments column (F2-27 Show > Comments) — one switch for both panes. */
@@ -175,6 +177,8 @@ class UiState {
   diskUsageCacheWarnHours: number = $state(24);
   /** FER-491: address bar on its own full-width row above the pane toolbar. */
   addressOwnRow: boolean = $state(false);
+  /** FER-608: large picture of an image or a video frame after the pointer rests on it (off by default). */
+  hoverPreview: boolean = $state(false);
   /** FER-477a: folder sizes from the FerrumIndexer (High performance mode only). */
   indexerFolderSizes: boolean = $state(false);
   /** FER-477b: sync may skip content reads the indexer journal proves unnecessary (opt-in). */
@@ -266,5 +270,5 @@ export const ui = new UiState();
  * Add future full pages (for example Sync profiles) here, in this one place.
  */
 export function fullPageOpen(): boolean {
-  return ui.activityOpen || ui.syncProfilesOpen || ui.automationOpen;
+  return ui.activityOpen || ui.syncProfilesOpen || ui.automationOpen || ui.recycleBinOpen;
 }
