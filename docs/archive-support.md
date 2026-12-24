@@ -224,3 +224,8 @@ Enter / klik ganda pada file di dalam arsip (`...\arsip.rar\docs\a.pdf`) memangg
 - Pembersihan: saat start, folder sesi `s<unix>-<pid>` berumur > 24 jam dihapus di thread latar. Penghapusan hanya untuk anak langsung `open-temp` yang cocok pola sesi; junction/symlink di-unlink, tidak diikuti; file yang masih terkunci dilewati sampai start berikutnya. Akar/sesi/kunci yang berupa junction ditolak.
 - Password: arsip/member terenkripsi dijawab `passwordRequired`/`badPassword`; UI memakai dialog password FER-504 lalu mengulang. Password hanya ada di request, tidak masuk log.
 - Perbaikan sampingan: daftar nama member ZIP tidak lagi gagal sebagai `corruptArchive` untuk member terenkripsi (kini `passwordRequired` saat dibaca).
+
+## P8 — Kompresi ZIP paralel (FER-606, Desember 2026)
+
+- Pack ZIP mengompresi file kecil (<= 16 MiB) di beberapa thread; satu penulis menyusunnya sesuai urutan sumber. Arsipnya sama byte demi byte dengan hasil satu thread (diuji untuk semua level dan beberapa jumlah thread). File lebih besar, folder, dan entri di atas offset 4 GiB tetap dikerjakan penulis seperti sebelumnya.
+- Data terkompresi yang ditahan di memori paling banyak 256 MiB. Thread: paling banyak 8 dan satu core dibiarkan bebas, mengikuti jumlah thread salin di Settings dan anggaran worker global (hard disk: paling banyak 2); prioritas "background" memakai satu thread. Cara ukur dan angka: `docs/benchmarks.md`.

@@ -434,6 +434,7 @@ pub trait BinShell {
 const HRESULT_ALREADY_EMPTY: i32 = 0x8000_FFFF_u32 as i32;
 
 pub fn empty(shell: &dyn BinShell) -> Result<(), FsError> {
+    let _busy = crate::busy::enter(crate::busy::Job::RecycleBin); // FER-609
     match shell.empty_all() {
         0 | HRESULT_ALREADY_EMPTY => Ok(()),
         code => Err(FsError::new(

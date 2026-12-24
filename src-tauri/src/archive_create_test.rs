@@ -16,6 +16,10 @@ use std::fs::{File, OpenOptions};
 use std::io::{BufReader, BufWriter, Read, Write};
 use std::path::{Path, PathBuf};
 
+// FER-606: worker threads for small ZIP entries.
+#[path = "archive_zip_parallel.rs"]
+pub(crate) mod parallel;
+
 // unrar_sys's Registry references need advapi32 at link time (see F2-06).
 #[cfg(windows)]
 #[link(name = "advapi32")]
@@ -764,6 +768,14 @@ fn options_for_entry(
     options
 }
 
+/// Whether a member gets ZIP64 size fields, which must be decided before it is written: without
+/// them the `zip` crate refuses more than 4 GiB. The margin covers a file that still grows and
+/// data that deflate makes slightly larger. An unknown size counts as large.
+fn needs_zip64(len: Option<u64>) -> bool {
+    const FROM: u64 = 3 * 1024 * 1024 * 1024;
+    len.is_none_or(|len| len >= FROM)
+}
+
 /// Like [`create_zip_with_policy`], but with progress and cooperative cancellation (FER-60).
 pub fn create_zip_progress(
     sources: &[String],
@@ -791,6 +803,28 @@ pub fn create_zip_progress_with_level(
     level: crate::archive_contract::ArchiveCompressionLevel,
     progress: &mut dyn FnMut(ArchiveProgress) -> bool,
 ) -> Result<PathBuf, ArchiveError> {
+    create_zip_progress_threaded(
+        sources,
+        destination_path,
+        limits,
+        policy,
+        level,
+        1,
+        progress,
+    )
+}
+
+/// Like [`create_zip_progress_with_level`], compressing small files on up to `threads` worker
+/// threads (FER-606). The archive is byte-identical for every thread count; 1 uses no workers.
+pub fn create_zip_progress_threaded(
+    sources: &[String],
+    destination_path: &Path,
+    limits: &ArchiveLimits,
+    policy: ArchiveConflictPolicy,
+    level: crate::archive_contract::ArchiveCompressionLevel,
+    threads: usize,
+    progress: &mut dyn FnMut(ArchiveProgress) -> bool,
+) -> Result<PathBuf, ArchiveError> {
     create_zip_via_progress_with_level(
         sources,
         destination_path,
@@ -798,6 +832,7 @@ pub fn create_zip_progress_with_level(
         policy,
         level,
         &|file| Box::new(BufWriter::new(file)),
+        parallel::Config::with_threads(threads),
         progress,
     )
 }
@@ -822,10 +857,12 @@ fn create_zip_via(
         policy,
         crate::archive_contract::ArchiveCompressionLevel::Normal,
         wrap,
+        parallel::Config::with_threads(1),
         &mut |_| true,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn create_zip_via_progress_with_level(
     sources: &[String],
     destination_path: &Path,
@@ -833,6 +870,7 @@ fn create_zip_via_progress_with_level(
     policy: ArchiveConflictPolicy,
     level: crate::archive_contract::ArchiveCompressionLevel,
     wrap: WrapWriter<'_>,
+    workers: parallel::Config<'_>,
     progress: &mut dyn FnMut(ArchiveProgress) -> bool,
 ) -> Result<PathBuf, ArchiveError> {
     level.check_for(crate::archive_contract::ArchiveCreateFormat::Zip)?;
@@ -848,9 +886,9 @@ fn create_zip_via_progress_with_level(
     let tmp_path = exclusive_tmp(destination_path)?;
     let written = File::create(&tmp_path)
         .map_err(|e| io_err(e, &tmp_path))
-        .and_then(|file| write_zip(wrap(file), &files, level, progress));
+        .and_then(|file| write_zip(wrap(file), &files, level, workers, progress));
     match written {
-        Ok(()) => publish_created(&tmp_path, destination_path, policy).inspect_err(|_| {
+        Ok(_) => publish_created(&tmp_path, destination_path, policy).inspect_err(|_| {
             let _ = std::fs::remove_file(&tmp_path);
         }),
         Err(e) => {
@@ -860,13 +898,16 @@ fn create_zip_via_progress_with_level(
     }
 }
 
+/// Returns the largest number of bytes the workers held at once (0 without workers).
 fn write_zip<W: Write + std::io::Seek>(
     out: W,
     files: &[SourceEntry],
     level: crate::archive_contract::ArchiveCompressionLevel,
+    workers: parallel::Config<'_>,
     progress: &mut dyn FnMut(ArchiveProgress) -> bool,
-) -> Result<(), ArchiveError> {
+) -> Result<u64, ArchiveError> {
     crate::archive_contract::check_cancelled()?;
+    let (out, position) = parallel::Tracked::new(out);
     let mut writer = zip::ZipWriter::new(out);
     let (method, comp_level) = match level {
         crate::archive_contract::ArchiveCompressionLevel::Store => {
@@ -893,95 +934,111 @@ fn write_zip<W: Write + std::io::Seek>(
         .compression_method(method)
         .compression_level(comp_level);
     let mut buf = vec![0u8; 64 * 1024];
-    let total_bytes: u64 = files
+    let lens: Vec<Option<u64>> = files
         .iter()
-        .filter(|e| !e.is_dir)
-        .filter_map(|e| e.disk_path.metadata().ok().map(|m| m.len()))
-        .sum();
+        .map(|e| {
+            (!e.is_dir)
+                .then(|| e.disk_path.metadata().ok().map(|m| m.len()))
+                .flatten()
+        })
+        .collect();
     let mut track = CreateTrack {
         bytes: 0,
         entries: 0,
-        total_bytes: Some(total_bytes),
+        total_bytes: Some(lens.iter().flatten().sum()),
         total_entries: Some(files.len() as u64),
     };
-
-    for entry in files {
-        let member_path = MemberPath::parse(&entry.archive_name).ok();
-        if !track.emit(progress, member_path.as_ref()) || crate::archive_contract::is_cancelled() {
-            return Err(ArchiveError::new(
-                ArchiveErrorCode::Cancelled,
-                "archive create cancelled",
-            ));
-        }
-
-        if entry.is_dir {
-            let dir_name = format!("{}/", entry.archive_name.trim_end_matches('/'));
-            let dir_options = options_for_entry(base_options.clone(), &entry.disk_path);
-            writer
-                .add_directory(&dir_name, dir_options)
-                .map_err(|e| zip_err(e, "ZIP entry start"))?;
-            track.entries += 1;
-            if !track.emit(progress, member_path.as_ref())
-                || crate::archive_contract::is_cancelled()
-            {
-                return Err(ArchiveError::new(
-                    ArchiveErrorCode::Cancelled,
-                    "archive create cancelled",
-                ));
-            }
-            continue;
-        }
-
-        // Open before the entry starts: an unreadable source never leaves a half-written member.
-        let mut src = File::open(&entry.disk_path).map_err(|e| read_err(e, &entry.disk_path))?;
-        let file_options = options_for_entry(base_options.clone(), &entry.disk_path);
-        writer
-            .start_file(entry.archive_name.as_str(), file_options)
-            .map_err(|e| zip_err(e, "ZIP entry start"))?;
-        loop {
-            if !track.emit(progress, member_path.as_ref())
-                || crate::archive_contract::is_cancelled()
-            {
-                return Err(ArchiveError::new(
-                    ArchiveErrorCode::Cancelled,
-                    "archive create cancelled",
-                ));
-            }
-            let n = src
-                .read(&mut buf)
-                .map_err(|e| read_err(e, &entry.disk_path))?;
-            if n == 0 {
-                break;
-            }
-            writer
-                .write_all(&buf[..n])
-                .map_err(|e| write_err(e, "ZIP write"))?;
-            track.bytes += n as u64;
-            if !track.emit(progress, member_path.as_ref())
-                || crate::archive_contract::is_cancelled()
-            {
-                return Err(ArchiveError::new(
-                    ArchiveErrorCode::Cancelled,
-                    "archive create cancelled",
-                ));
-            }
-        }
-        track.entries += 1;
-        if !track.emit(progress, member_path.as_ref()) || crate::archive_contract::is_cancelled() {
-            return Err(ArchiveError::new(
-                ArchiveErrorCode::Cancelled,
-                "archive create cancelled",
-            ));
-        }
+    // Without deflate there is nothing worth moving off the writer thread.
+    let mut workers = workers;
+    if method == zip::CompressionMethod::Stored {
+        workers.threads = 1;
     }
-    if !track.emit(progress, None) || crate::archive_contract::is_cancelled() {
+
+    // The pool is dropped (which stops the workers) before the scope joins them.
+    let peak = std::thread::scope(|scope| {
+        let mut pool = parallel::Pool::start(scope, workers, &base_options);
+        for (index, entry) in files.iter().enumerate() {
+            let member_path = MemberPath::parse(&entry.archive_name).ok();
+            check_create_cancel(&track, progress, member_path.as_ref())?;
+            if let Some(pool) = &mut pool {
+                pool.fill(index, files, &lens);
+            }
+
+            if entry.is_dir {
+                let dir_name = format!("{}/", entry.archive_name.trim_end_matches('/'));
+                let dir_options = options_for_entry(base_options.clone(), &entry.disk_path);
+                writer
+                    .add_directory(&dir_name, dir_options)
+                    .map_err(|e| zip_err(e, "ZIP entry start"))?;
+                track.entries += 1;
+                check_create_cancel(&track, progress, member_path.as_ref())?;
+                continue;
+            }
+
+            let compressed = match &mut pool {
+                Some(pool) => pool.take(index, &mut || {
+                    check_create_cancel(&track, progress, member_path.as_ref())
+                })?,
+                None => None,
+            };
+            match compressed {
+                // Past the offset limit an entry needs ZIP64 fields: stream it below instead.
+                Some(parallel::Compressed::Ready { zip, read })
+                    if position.get() + zip.len() as u64 <= workers.offset_limit =>
+                {
+                    parallel::append(&mut writer, zip)?;
+                    track.bytes += read;
+                }
+                _ => {
+                    // Open before the entry starts: an unreadable source never leaves a
+                    // half-written member.
+                    let mut src = (workers.open)(&entry.disk_path)
+                        .map_err(|e| read_err(e, &entry.disk_path))?;
+                    let file_options = options_for_entry(base_options.clone(), &entry.disk_path)
+                        .large_file(needs_zip64(lens[index]));
+                    writer
+                        .start_file(entry.archive_name.as_str(), file_options)
+                        .map_err(|e| zip_err(e, "ZIP entry start"))?;
+                    loop {
+                        check_create_cancel(&track, progress, member_path.as_ref())?;
+                        let n = src
+                            .read(&mut buf)
+                            .map_err(|e| read_err(e, &entry.disk_path))?;
+                        if n == 0 {
+                            break;
+                        }
+                        writer
+                            .write_all(&buf[..n])
+                            .map_err(|e| write_err(e, "ZIP write"))?;
+                        track.bytes += n as u64;
+                        check_create_cancel(&track, progress, member_path.as_ref())?;
+                    }
+                }
+            }
+            track.entries += 1;
+            check_create_cancel(&track, progress, member_path.as_ref())?;
+        }
+        Ok::<u64, ArchiveError>(pool.map_or(0, |p| p.peak_in_flight()))
+    })?;
+    check_create_cancel(&track, progress, None)?;
+    let mut inner = writer.finish().map_err(|e| zip_err(e, "ZIP finalize"))?;
+    inner.flush().map_err(|e| write_err(e, "ZIP flush"))?;
+    Ok(peak)
+}
+
+/// Report progress; an error when the caller or the job token asks to stop.
+fn check_create_cancel(
+    track: &CreateTrack,
+    progress: &mut dyn FnMut(ArchiveProgress) -> bool,
+    member: Option<&MemberPath>,
+) -> Result<(), ArchiveError> {
+    if !track.emit(progress, member) || crate::archive_contract::is_cancelled() {
         return Err(ArchiveError::new(
             ArchiveErrorCode::Cancelled,
             "archive create cancelled",
         ));
     }
-    let mut inner = writer.finish().map_err(|e| zip_err(e, "ZIP finalize"))?;
-    inner.flush().map_err(|e| write_err(e, "ZIP flush"))
+    Ok(())
 }
 
 /// Test all members of a ZIP archive (F2-08): decode each member fully —

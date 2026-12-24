@@ -175,6 +175,7 @@ pub struct FailedItem {
 /// Delete entries to the Recycle Bin / Trash (D05). Per-item failures never
 /// abort the batch.
 pub fn delete_to_trash(paths: &[String]) -> DeleteReport {
+    let _busy = crate::busy::enter(crate::busy::Job::Delete); // FER-609
     delete_to_trash_with(paths, &|p| {
         trash::delete(p).map_err(|e| std::io::Error::other(e.to_string()))
     })
@@ -207,6 +208,7 @@ fn delete_to_trash_with(
 
 /// Permanently delete (explicit user intent only — the UI must confirm).
 pub fn delete_permanent(paths: &[String]) -> DeleteReport {
+    let _busy = crate::busy::enter(crate::busy::Job::Delete); // FER-609
     delete_impl(paths, &|p| {
         let meta = fs::symlink_metadata(p)?;
         if meta.is_dir() {

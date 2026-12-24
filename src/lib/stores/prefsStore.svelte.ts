@@ -87,6 +87,7 @@ function snapshot(session: unknown): string {
     ui.diskUsageCacheWarnHours,
     ui.addressOwnRow,
     ui.hoverPreview,
+    ui.checkForUpdates,
     ui.indexerFolderSizes,
     ui.syncJournalSkip,
     ui.includeWindowsRecent,
@@ -167,6 +168,7 @@ export class PrefsStore {
       ui.diskUsageCacheWarnHours = sanitizeWarnHours(p.diskUsageCacheWarnHours);
       ui.addressOwnRow = p.addressOwnRow === true;
       ui.hoverPreview = p.hoverPreview === true;
+      ui.checkForUpdates = p.checkForUpdates !== false;
       ui.indexerFolderSizes = p.indexerFolderSizes === true;
       ui.syncJournalSkip = p.syncJournalSkip === true;
       ui.includeWindowsRecent = p.includeWindowsRecent !== false;
@@ -295,6 +297,7 @@ export class PrefsStore {
       diskUsageCacheWarnHours: sanitizeWarnHours(ui.diskUsageCacheWarnHours),
       addressOwnRow: ui.addressOwnRow,
       hoverPreview: ui.hoverPreview,
+      checkForUpdates: ui.checkForUpdates,
       indexerFolderSizes: ui.indexerFolderSizes,
       syncJournalSkip: ui.syncJournalSkip,
       includeWindowsRecent: ui.includeWindowsRecent,
