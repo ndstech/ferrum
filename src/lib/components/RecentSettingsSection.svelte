@@ -5,12 +5,13 @@
   import { ui } from '../uiState.svelte';
   import { recentDefaultFolders, recentValidateFolders } from '../ipc/recent';
   import { recentStore } from '../stores/recentStore.svelte';
+  import { t } from '../i18n/index.svelte';
 
   const DAY_CHOICES = [1, 3, 7, 14, 30];
 
   let defaults = $state<string[]>([]);
   let input = $state('');
-  let message = $state('');
+  let invalid = $state(false);
   const folders = $derived(ui.recentWatchFolders ?? defaults);
 
   $effect(() => {
@@ -26,11 +27,10 @@
   async function add(): Promise<void> {
     const raw = input.trim();
     if (raw === '') return;
-    message = '';
+    invalid = false;
     const accepted = await recentValidateFolders([raw]).catch(() => []);
     if (accepted.length === 0) {
-      message =
-        'Use a full path such as D:\\Work or \\\\server\\share. Device paths (\\\\?\\), relative paths and Ferrum’s own data folders are not accepted.';
+      invalid = true;
       return;
     }
     const next = [...folders];
@@ -47,20 +47,17 @@
 </script>
 
 <div class="rec">
-  <div class="name">Recent files</div>
-  <div class="desc">
-    Sources for the Recent view (Ctrl+E) and the Recent files group in Ctrl+K, next to Ferrum’s own
-    history.
-  </div>
+  <div class="name">{t('recentSettings.title')}</div>
+  <div class="desc">{t('recentSettings.desc')}</div>
 
   <label class="row">
-    <span>Include Windows Recent</span>
+    <span>{t('recentSettings.windows')}</span>
     <input
       class="switch"
       type="checkbox"
       role="switch"
       checked={ui.includeWindowsRecent}
-      aria-label="Include Windows Recent"
+      aria-label={t('recentSettings.windows')}
       onchange={(e) => {
         ui.includeWindowsRecent = (e.currentTarget as HTMLInputElement).checked;
         refreshLater();
@@ -69,13 +66,13 @@
   </label>
 
   <label class="row">
-    <span>Include newly added items from watched folders</span>
+    <span>{t('recentSettings.newItems')}</span>
     <input
       class="switch"
       type="checkbox"
       role="switch"
       checked={ui.recentNewItems}
-      aria-label="Include newly added items from watched folders"
+      aria-label={t('recentSettings.newItems')}
       onchange={(e) => {
         ui.recentNewItems = (e.currentTarget as HTMLInputElement).checked;
         refreshLater();
@@ -85,9 +82,9 @@
 
   {#if ui.recentNewItems}
     <label class="row">
-      <span>Count items added within</span>
+      <span>{t('recentSettings.within')}</span>
       <select
-        aria-label="New items window in days"
+        aria-label={t('recentSettings.window')}
         value={String(ui.recentNewDays)}
         onchange={(e) => {
           ui.recentNewDays = Number((e.currentTarget as HTMLSelectElement).value);
@@ -95,29 +92,33 @@
         }}
       >
         {#each DAY_CHOICES as d (d)}
-          <option value={String(d)}>{d === 1 ? '1 day' : `${d} days`}</option>
+          <option value={String(d)}>{t('recentSettings.days', { count: d })}</option>
         {/each}
       </select>
     </label>
 
-    <div class="desc">Watched folders (top level only, newest first):</div>
-    <ul class="folders" aria-label="Watched folders">
+    <div class="desc">{t('recentSettings.folders')}</div>
+    <ul class="folders" aria-label={t('recentSettings.foldersLabel')}>
       {#each folders as f (f)}
         <li>
           <span class="mono">{f}</span>
-          <button type="button" aria-label="Remove {f}" onclick={() => remove(f)}>Remove</button>
+          <button
+            type="button"
+            aria-label={t('recentSettings.removeNamed', { name: f })}
+            onclick={() => remove(f)}>{t('recentSettings.remove')}</button
+          >
         </li>
       {:else}
-        <li class="desc">No folder is watched.</li>
+        <li class="desc">{t('recentSettings.none')}</li>
       {/each}
     </ul>
     <div class="edit">
       <input
         type="text"
         bind:value={input}
-        placeholder="Add a folder, e.g. D:\Work"
+        placeholder={t('recentSettings.addPlaceholder')}
         spellcheck="false"
-        aria-label="Folder to watch"
+        aria-label={t('recentSettings.addLabel')}
         onkeydown={(e) => {
           if (e.key === 'Enter') {
             e.preventDefault();
@@ -125,9 +126,9 @@
           }
         }}
       />
-      <button type="button" onclick={() => void add()}>Add</button>
+      <button type="button" onclick={() => void add()}>{t('recentSettings.add')}</button>
     </div>
-    {#if message}<p class="warn" role="alert">{message}</p>{/if}
+    {#if invalid}<p class="warn" role="alert">{t('recentSettings.invalid')}</p>{/if}
   {/if}
 </div>
 

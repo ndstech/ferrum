@@ -7,6 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { FsError, type FileEntry } from './types';
 import { isInTauri } from './tauri';
+import { t } from '../i18n/index.svelte';
 
 const DEVICE_ROOT = /^mtp:\\\\([^\\]+)\\?$/i;
 /** Rows remembered for copy and open; the map starts over beyond this. */
@@ -37,7 +38,7 @@ export function isDeviceRoot(path: string): boolean {
 }
 
 export function deviceName(token: string): string {
-  return deviceNames.get(token) ?? 'Portable device';
+  return deviceNames.get(token) ?? t('device.fallback');
 }
 
 /** Breadcrumbs of a device location. */
@@ -82,11 +83,16 @@ export function portableCancel(requestId: string): void {
 }
 
 /** What a device folder listing lost, by folder path. */
-const notices = new Map<string, string>();
+const notices = new Map<string, { skipped: number; truncated: boolean }>();
 
 /** A short notice for a folder whose last listing was incomplete, else ''. */
 export function portableNotice(path: string): string {
-  return notices.get(path) ?? '';
+  const gap = notices.get(path);
+  if (!gap) return '';
+  const gaps: string[] = [];
+  if (gap.skipped > 0) gaps.push(t('device.skipped', { count: gap.skipped }));
+  if (gap.truncated) gaps.push(t('device.truncated'));
+  return t('device.incomplete', { gaps: gaps.join('; ') });
 }
 
 interface Listing {
@@ -98,10 +104,8 @@ interface Listing {
 export async function portableList(path: string, requestId?: string): Promise<FileEntry[]> {
   const listing = await call<Listing>('portable_list', { path, requestId: requestId ?? null });
   const rows = listing.entries;
-  const gaps: string[] = [];
-  if (listing.skipped > 0) gaps.push(`${listing.skipped} item(s) on the device could not be read`);
-  if (listing.truncated) gaps.push('the folder is too large: the list is cut off');
-  if (gaps.length > 0) notices.set(path, `Incomplete list: ${gaps.join('; ')}.`);
+  const { skipped, truncated } = listing;
+  if (skipped > 0 || truncated) notices.set(path, { skipped, truncated });
   else notices.delete(path);
   if (rowIds.size + rows.length > MAX_ROW_IDS) rowIds.clear();
   for (const row of rows) rowIds.set(row.path, row.id);
@@ -136,7 +140,7 @@ export function portableIds(paths: string[]): string[] {
   return paths.map((path) => {
     const id = rowIds.get(path);
     if (id === undefined) {
-      throw new FsError({ code: 'notFound', message: 'Refresh the device folder and try again' });
+      throw new FsError({ code: 'notFound', message: t('device.retry') });
     }
     return id;
   });

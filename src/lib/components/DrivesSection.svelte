@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   /**
    * Sidebar Places > Drives (FER-496): real volumes from `list_drives`.
    * The fixture is used ONLY when there is no Tauri backend (browser dev).
@@ -43,12 +44,12 @@
   }
 </script>
 
-<div class="section" role="group" aria-label="Drives">
-  <div class="sectionTitle">Drives</div>
+<div class="section" role="group" aria-label={t('drives.title')}>
+  <div class="sectionTitle">{t('drives.title')}</div>
   {#if loading}
-    <div class="empty" role="status">Memuat drive…</div>
+    <div class="empty" role="status">{t('drives.loading')}</div>
   {:else if drives.length === 0}
-    <div class="empty" role="status">Tidak ada drive</div>
+    <div class="empty" role="status">{t('drives.none')}</div>
   {/if}
   {#each drives as d (d.path)}
     <button

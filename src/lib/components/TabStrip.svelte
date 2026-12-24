@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   import Icon from './Icon.svelte';
   import { roving } from '../dialogKit';
   import type { TabState } from '../stores/paneStore.svelte';
@@ -28,7 +29,7 @@
 <!-- FER-577 (B4): arrows / Home / End move between tabs and select them (one tab stop); Ctrl+Tab,
      Ctrl+Shift+Tab and Ctrl+W are registry shortcuts (tab.next, tab.prev, tab.close). -->
 <div class="tabs" role="tablist" class:fixed={tabWidth === 'fixed'} use:roving>
-  {#each tabs as t, i (i)}
+  {#each tabs as tab, i (i)}
     <button
       role="tab"
       class="tab"
@@ -46,11 +47,11 @@
       }}
     >
       <Icon name="folderOutline" size={13} />
-      <span class="label">{t.label}</span>
+      <span class="label">{tab.label}</span>
       <span
         class="close"
         aria-hidden="true"
-        title="Close tab"
+        title={t('tabs.close')}
         onclick={(e) => {
           e.stopPropagation();
           onclose?.(i);
@@ -60,7 +61,7 @@
       </span>
     </button>
   {/each}
-  <button class="newTab" title="New tab" onclick={() => onnew?.()}>
+  <button class="newTab" title={t('tabs.new')} onclick={() => onnew?.()}>
     <Icon name="plus" size={13} />
   </button>
 </div>

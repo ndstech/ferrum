@@ -1,12 +1,13 @@
 <script lang="ts">
   import { getAction, isEnabled, runAction, shortcutBlockedByModal, type Action } from '../actions';
+  import { t, type MessageKey } from '../i18n/index.svelte';
 
-  const keys: { key: string; id: string; label: string }[] = [
-    { key: 'F2', id: 'file.rename', label: 'Rename' },
-    { key: 'F5', id: 'file.copy', label: 'Copy' },
-    { key: 'F6', id: 'file.move', label: 'Move' },
-    { key: 'F7', id: 'file.mkdir', label: 'New folder' },
-    { key: 'F8', id: 'file.delete', label: 'Delete' },
+  const keys: { key: string; id: string; label: MessageKey }[] = [
+    { key: 'F2', id: 'file.rename', label: 'keybar.rename' },
+    { key: 'F5', id: 'file.copy', label: 'keybar.copy' },
+    { key: 'F6', id: 'file.move', label: 'keybar.move' },
+    { key: 'F7', id: 'file.mkdir', label: 'keybar.mkdir' },
+    { key: 'F8', id: 'file.delete', label: 'keybar.delete' },
   ];
 
   function choose(e: MouseEvent, id: string): Action | undefined {
@@ -21,22 +22,22 @@
       class="key"
       title={action
         ? isEnabled(action)
-          ? item.label
-          : (action.disabledReason ?? 'Unavailable')
-        : 'Unavailable'}
-      aria-label={`${item.key} ${item.label}`}
+          ? t(item.label)
+          : (action.disabledReason ?? t('common.unavailable'))
+        : t('common.unavailable')}
+      aria-label={`${item.key} ${t(item.label)}`}
       disabled={!action || !isEnabled(action)}
       onclick={(e) => {
         const chosen = choose(e, item.id);
         if (chosen && !shortcutBlockedByModal(chosen)) runAction(chosen);
       }}
     >
-      <span class="mono kbd">{item.key}</span>{item.label}
+      <span class="mono kbd">{item.key}</span>{t(item.label)}
     </button>
   {/each}
   <div class="spacer"></div>
   <div class="hints">
-    <span><span class="mono kbd">Ctrl</span>K Commands</span>
+    <span><span class="mono kbd">Ctrl</span>K {t('keybar.commands')}</span>
   </div>
 </footer>
 

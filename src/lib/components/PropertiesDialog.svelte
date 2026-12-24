@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t, type MessageKey } from '../i18n/index.svelte';
   import { dialog } from '../dialogKit';
   import Mnemonic from './Mnemonic.svelte';
   import { propertiesStore as store, systemInfo } from '../stores/propertiesStore.svelte';
@@ -20,17 +21,19 @@
   }
 
   function fmtFlags(e: { readOnly: boolean; hidden: boolean; system: boolean }): string {
-    const flags = [e.readOnly && 'Read-only', e.hidden && 'Hidden', e.system && 'System'].filter(
-      Boolean,
-    );
-    return flags.length > 0 ? flags.join(', ') : 'None';
+    const flags = [
+      e.readOnly && t('props.flag.readOnly'),
+      e.hidden && t('props.flag.hidden'),
+      e.system && t('props.flag.system'),
+    ].filter(Boolean);
+    return flags.length > 0 ? flags.join(', ') : t('props.flag.none');
   }
 
-  const kindLabel: Record<string, string> = {
-    file: 'File',
-    dir: 'Folder',
-    symlink: 'Symlink',
-    other: 'Special',
+  const kindLabel: Record<string, MessageKey> = {
+    file: 'props.kind.file',
+    dir: 'props.kind.dir',
+    symlink: 'props.kind.symlink',
+    other: 'props.kind.other',
   };
 
   function fmtDate(ms: number): string {
@@ -70,80 +73,80 @@
     role="dialog"
     aria-modal="true"
     aria-label={d.kind === 'properties'
-      ? 'Properties'
+      ? t('props.title')
       : d.kind === 'attributes'
-        ? 'Change Attributes'
+        ? t('props.attributesTitle')
         : d.kind === 'occupied'
-          ? 'Calculate Occupied Space'
+          ? t('props.occupiedTitle')
           : d.kind === 'volume'
-            ? 'Volume Label'
-            : 'System Information'}
+            ? t('props.volumeTitle')
+            : t('props.systemTitle')}
     tabindex="-1"
     use:dialog={dialogOpts}
   >
     {#if d.kind === 'properties'}
-      <h2>Properties</h2>
+      <h2>{t('props.title')}</h2>
       {#if store.loading}
-        <p class="dim">Reading…</p>
+        <p class="dim">{t('props.reading')}</p>
       {:else if p}
         <p class="mono path">{p.path}</p>
         <dl class="grid">
-          <dt>Type</dt>
-          <dd>{kindLabel[p.kind] ?? p.kind}{p.symlinkTarget ? ` → ${p.symlinkTarget}` : ''}</dd>
-          <dt>Size</dt>
+          <dt>{t('props.type')}</dt>
           <dd>
-            {p.kind === 'dir' ? '—' : `${formatSize(p.size)} (${p.size.toLocaleString()} bytes)`}
+            {kindLabel[p.kind] ? t(kindLabel[p.kind]) : p.kind}{p.symlinkTarget
+              ? ` → ${p.symlinkTarget}`
+              : ''}
           </dd>
-          <dt>On disk</dt>
+          <dt>{t('props.size')}</dt>
+          <dd>
+            {p.kind === 'dir'
+              ? '—'
+              : `${formatSize(p.size)} (${t('props.bytes', { value: p.size.toLocaleString() })})`}
+          </dd>
+          <dt>{t('props.onDisk')}</dt>
           <dd>
             {#if p.kind !== 'dir' && p.allocatedSupported}
-              {formatSize(p.allocatedBytes)} ({p.allocatedBytes.toLocaleString()} bytes)
+              {formatSize(p.allocatedBytes)} ({t('props.bytes', {
+                value: p.allocatedBytes.toLocaleString(),
+              })})
             {:else}
-              {formatSize(p.size)}<span class="dim">
-                (logical — allocated size not reported by this OS)</span
-              >
+              {formatSize(p.size)}<span class="dim"> {t('props.logical')}</span>
             {/if}
           </dd>
-          <dt>Created</dt>
+          <dt>{t('props.created')}</dt>
           <dd>{fmtDate(p.createdMs)}</dd>
-          <dt>Modified</dt>
+          <dt>{t('props.modified')}</dt>
           <dd>{fmtDate(p.modifiedMs)}</dd>
-          <dt>Accessed</dt>
+          <dt>{t('props.accessed')}</dt>
           <dd>{fmtDate(p.accessedMs)}</dd>
-          <dt>Attributes</dt>
+          <dt>{t('props.attributes')}</dt>
           <dd>{fmtFlags(p)}</dd>
-          <dt>Permissions</dt>
+          <dt>{t('props.permissions')}</dt>
           <dd>
             {#if p.mode !== undefined}
               <span class="mono">{fmtMode(p.mode)}</span>
             {:else}
-              <span class="dim">Not reported on this platform</span>
+              <span class="dim">{t('props.notReported')}</span>
             {/if}
           </dd>
         </dl>
       {/if}
       <div class="actions">
-        <button class="ghost" onclick={() => store.close()}>Close</button>
+        <button class="ghost" onclick={() => store.close()}>{t('common.close')}</button>
       </div>
     {:else if d.kind === 'attributes'}
-      <h2>Change Attributes</h2>
+      <h2>{t('props.attributesTitle')}</h2>
       {#if store.loading}
-        <p class="dim">Reading…</p>
+        <p class="dim">{t('props.reading')}</p>
       {:else if store.attributeItems.length > 0}
         {#if !store.attributesSupported}
           <div class="notice" role="status">
-            <strong>Not supported on this platform</strong>
-            <p>
-              Ferrum can only write the read-only and hidden flags, and only on Windows. POSIX
-              permission bits and timestamps cannot be changed from this dialog.
-            </p>
+            <strong>{t('props.unsupportedTitle')}</strong>
+            <p>{t('props.unsupportedBody')}</p>
           </div>
         {/if}
         {#if store.attributeStage === 'edit'}
-          <p class="dim">
-            {store.attributeItems.length === 1 ? '1 item' : `${store.attributeItems.length} items`} selected.
-            A mixed checkbox leaves each item as it is.
-          </p>
+          <p class="dim">{t('props.selected', { count: store.attributeItems.length })}</p>
           <div class="attrs">
             <label class="check">
               <input
@@ -153,7 +156,7 @@
                 disabled={store.busy || !store.attributesSupported}
                 onchange={(e) => (store.attributeChoice.readOnly = e.currentTarget.checked)}
               />
-              <Mnemonic label="&Read-only" />
+              <Mnemonic label={t('props.readOnlyBox')} />
             </label>
             <label class="check">
               <input
@@ -163,25 +166,24 @@
                 disabled={store.busy || !store.attributesSupported}
                 onchange={(e) => (store.attributeChoice.hidden = e.currentTarget.checked)}
               />
-              <Mnemonic label="&Hidden" />
+              <Mnemonic label={t('props.hiddenBox')} />
             </label>
           </div>
           {#if store.attributesApplied > 0 && store.attributeErrors.length === 0}
             <p class="dim" role="status">
-              Applied to {store.attributesApplied}
-              {store.attributesApplied === 1 ? 'item' : 'items'}.
+              {t('props.applied', { count: store.attributesApplied })}
             </p>
           {/if}
         {:else}
-          <p class="dim">Review what will change:</p>
+          <p class="dim">{t('props.review')}</p>
           <ul class="plan">
             {#each store.attributePlan as row (row.path)}
               <li>
                 <span class="mono path">{row.path}</span>
                 {#if row.error}
-                  <span class="error">{row.error} — skipped</span>
+                  <span class="error">{t('props.skipped', { error: row.error })}</span>
                 {:else if row.changes.length === 0}
-                  <span class="dim">No change</span>
+                  <span class="dim">{t('props.noChange')}</span>
                 {:else}
                   <span>{row.changes.join('; ')}</span>
                 {/if}
@@ -200,77 +202,84 @@
       <div class="actions">
         {#if store.attributeStage === 'preview'}
           <button class="ghost" onclick={() => store.backToEdit()} disabled={store.busy}>
-            <Mnemonic label="&Back" />
+            <Mnemonic label={t('props.back')} />
           </button>
           <button
             class="primary"
             onclick={() => void store.applyAttributes()}
             disabled={store.busy || !store.attributesSupported || !store.hasAttributeChanges}
           >
-            <Mnemonic label="&Apply" />
+            <Mnemonic label={t('props.apply')} />
           </button>
         {:else}
-          <button class="ghost" onclick={() => store.close()} disabled={store.busy}>Close</button>
+          <button class="ghost" onclick={() => store.close()} disabled={store.busy}
+            >{t('common.close')}</button
+          >
           <button
             class="primary"
             onclick={() => store.reviewAttributes()}
             disabled={store.busy || !store.attributesSupported || !store.hasAttributeChanges}
           >
-            <Mnemonic label="Re&view changes" />
+            <Mnemonic label={t('props.reviewButton')} />
           </button>
         {/if}
       </div>
     {:else if d.kind === 'occupied'}
-      <h2>Calculate Occupied Space</h2>
+      <h2>{t('props.occupiedTitle')}</h2>
       {#if store.loading}
         <p class="dim" role="status">
-          {store.cancelling ? 'Cancelling' : 'Calculating'}
-          {d.paths.length === 1 ? '1 item' : `${d.paths.length} items`}…
+          {t(store.cancelling ? 'props.cancelling' : 'props.calculating', {
+            count: d.paths.length,
+          })}
         </p>
         {#if store.progress}
           <p class="mono dim">
-            {store.progress.files.toLocaleString()} files, {store.progress.dirs.toLocaleString()} folders,
-            {formatSize(store.progress.logicalBytes)} so far
+            {t('props.progress', {
+              files: store.progress.files.toLocaleString(),
+              dirs: store.progress.dirs.toLocaleString(),
+              size: formatSize(store.progress.logicalBytes),
+            })}
           </p>
         {/if}
       {:else if store.occupied}
         {#if store.occupied.cancelled}
           <div class="notice" role="status">
-            <strong>Cancelled</strong>
-            <p>The totals below are partial: the calculation was stopped before it finished.</p>
+            <strong>{t('props.cancelledTitle')}</strong>
+            <p>{t('props.cancelledBody')}</p>
           </div>
         {/if}
         <dl class="grid">
-          <dt>Files</dt>
+          <dt>{t('props.files')}</dt>
           <dd class="mono">{store.occupied.files.toLocaleString()}</dd>
-          <dt>Folders</dt>
+          <dt>{t('props.folders')}</dt>
           <dd class="mono">{store.occupied.dirs.toLocaleString()}</dd>
-          <dt>Symlinks (not followed)</dt>
+          <dt>{t('props.symlinks')}</dt>
           <dd class="mono">{store.occupied.symlinks.toLocaleString()}</dd>
-          <dt>Size</dt>
+          <dt>{t('props.size')}</dt>
           <dd>
-            {formatSize(store.occupied.logicalBytes)} ({store.occupied.logicalBytes.toLocaleString()}
-            bytes)
+            {formatSize(store.occupied.logicalBytes)} ({t('props.bytes', {
+              value: store.occupied.logicalBytes.toLocaleString(),
+            })})
           </dd>
-          <dt>Occupied on disk</dt>
+          <dt>{t('props.occupiedOnDisk')}</dt>
           <dd>
             {#if store.occupied.allocatedSupported}
-              {formatSize(store.occupied.allocatedBytes)} ({store.occupied.allocatedBytes.toLocaleString()}
-              bytes)
+              {formatSize(store.occupied.allocatedBytes)} ({t('props.bytes', {
+                value: store.occupied.allocatedBytes.toLocaleString(),
+              })})
             {:else}
               {formatSize(store.occupied.logicalBytes)}<span class="dim">
-                (logical — allocated size not reported by this OS)</span
+                {t('props.logical')}</span
               >
             {/if}
           </dd>
         </dl>
         {#if store.occupied.failed.length > 0}
           <p class="error">
-            {store.occupied.failed.length} entr{store.occupied.failed.length === 1 ? 'y' : 'ies'} could
-            not be read:
+            {t('props.failed', { count: store.occupied.failed.length })}
             {store.occupied.failed[0].path}
             {#if store.occupied.failed.length > 1}<span class="dim">
-                and {store.occupied.failed.length - 1} more</span
+                {t('props.more', { count: store.occupied.failed.length - 1 })}</span
               >{/if}
           </p>
         {/if}
@@ -278,70 +287,70 @@
       <div class="actions">
         {#if store.loading}
           <button class="ghost" onclick={() => store.cancelOccupied()} disabled={store.cancelling}>
-            Cancel
+            {t('common.cancel')}
           </button>
         {:else}
-          <button class="ghost" onclick={() => store.close()}>Close</button>
+          <button class="ghost" onclick={() => store.close()}>{t('common.close')}</button>
         {/if}
       </div>
     {:else if d.kind === 'volume'}
-      <h2>Volume Label</h2>
+      <h2>{t('props.volumeTitle')}</h2>
       {#if store.loading}
-        <p class="dim">Reading volume…</p>
+        <p class="dim">{t('props.readingVolume')}</p>
       {:else if store.volume}
         <dl class="grid">
-          <dt>Drive</dt>
+          <dt>{t('props.drive')}</dt>
           <dd class="mono">{store.volume.root}</dd>
-          <dt>Label</dt>
-          <dd>{store.volume.label === '' ? '(no label)' : store.volume.label}</dd>
-          <dt>Filesystem</dt>
+          <dt>{t('props.label')}</dt>
+          <dd>{store.volume.label === '' ? t('props.noLabel') : store.volume.label}</dd>
+          <dt>{t('props.filesystem')}</dt>
           <dd>{store.volume.fsName || '—'}</dd>
-          <dt>Capacity</dt>
+          <dt>{t('props.capacity')}</dt>
           <dd>{formatSize(store.volume.totalBytes)}</dd>
-          <dt>Free</dt>
+          <dt>{t('props.free')}</dt>
           <dd>{formatSize(store.volume.freeBytes)}</dd>
         </dl>
-        <p class="dim">Renaming the volume label is not supported yet.</p>
+        <p class="dim">{t('props.renameUnsupported')}</p>
       {/if}
       <div class="actions">
-        <button class="ghost" onclick={() => store.close()}>Close</button>
+        <button class="ghost" onclick={() => store.close()}>{t('common.close')}</button>
       </div>
     {:else if d.kind === 'system' && sys}
-      <h2>System Information</h2>
+      <h2>{t('props.systemTitle')}</h2>
       <dl class="grid">
         {#if store.host}
-          <dt>Operating system</dt>
+          <dt>{t('props.os')}</dt>
           <dd>{store.host.os} ({store.host.family})</dd>
-          <dt>Architecture</dt>
+          <dt>{t('props.arch')}</dt>
           <dd>{store.host.arch}</dd>
           {#if store.host.hostName}
-            <dt>Computer name</dt>
+            <dt>{t('props.computer')}</dt>
             <dd>{store.host.hostName}</dd>
           {/if}
         {/if}
-        <dt>Platform</dt>
+        <dt>{t('props.platform')}</dt>
         <dd>{sys.platform || '—'}</dd>
-        <dt>Language</dt>
+        <dt>{t('props.language')}</dt>
         <dd>{sys.language}</dd>
-        <dt>CPU threads</dt>
+        <dt>{t('props.cpu')}</dt>
         <dd class="mono">{sys.cpuThreads}</dd>
         {#if sys.memoryGB !== null}
-          <dt>Device memory</dt>
+          <dt>{t('props.memory')}</dt>
           <dd class="mono">{sys.memoryGB} GB</dd>
         {/if}
-        <dt>Screen</dt>
+        <dt>{t('props.screen')}</dt>
         <dd class="mono">{sys.screen || '—'}</dd>
-        <dt>User agent</dt>
+        <dt>{t('props.userAgent')}</dt>
         <dd class="mono ua">{sys.userAgent}</dd>
       </dl>
-      <p class="dim">The operating-system version is not reported (no dependency-free API).</p>
+      <p class="dim">{t('props.osNote')}</p>
       <div class="actions">
-        <button class="ghost" onclick={() => store.close()}>Close</button>
+        <button class="ghost" onclick={() => store.close()}>{t('common.close')}</button>
       </div>
     {/if}
     {#if store.error && notSupported}
       <div class="notice" role="status">
-        <strong>Not supported on this platform</strong>
+        <strong>{t('props.unsupportedTitle')}</strong>
         <p>{store.error}</p>
       </div>
     {:else if store.error}

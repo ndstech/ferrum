@@ -27,6 +27,8 @@ import { isCancelledError, isMultipartError, isPasswordError } from '../ipc/arch
 import { isArchiveFile } from './archiveFetcher';
 import { defaultPackTarget, type PackFormat } from '../packService';
 import { FsError } from '../ipc/types';
+import { t, type MessageKey } from '../i18n/index.svelte';
+import { errorText } from '../i18n/errors';
 
 const ARCHIVE_EXTS = new Set(['.zip', '.rar', '.7z']);
 
@@ -181,7 +183,7 @@ export type Dialog =
       wholeFolder?: boolean;
     }
   /** FER-605: the device is being read (planning a copy, fetching a file to open). */
-  | { kind: 'deviceBusy'; title: string; requestId: string }
+  | { kind: 'deviceBusy'; title: MessageKey; requestId: string }
   /** F2-14: Select/Unselect Group with a live match-count preview. */
   | { kind: 'selectGroup'; unselect: boolean; parent: string }
   /** F2-14: persist the current selection to a versioned file / load one. */
@@ -251,16 +253,10 @@ interface ExtractJob {
   baseMemberPath?: string;
 }
 
-const WRONG_PASSWORD = 'Password salah. Coba lagi.';
-const EXTRACT_CANCELLED =
-  'Dibatalkan. Berkas yang sudah selesai diekstrak tetap ada; berkas yang sedang ditulis dibuang.';
-
 /** 7z cannot tell a wrong password from damaged encrypted data (the decoder only sees garbage),
  *  so its message says both. ZIP and RAR report a wrong password exactly. */
-const WRONG_PASSWORD_7Z = 'Password salah atau data terenkripsi rusak. Coba lagi.';
-
 function wrongPasswordText(archivePath: string): string {
-  return /\.7z(ip)?$/i.test(archivePath) ? WRONG_PASSWORD_7Z : WRONG_PASSWORD;
+  return t(/\.7z(ip)?$/i.test(archivePath) ? 'extract.wrongPassword7z' : 'extract.wrongPassword');
 }
 
 function wrongPasswordMessage(e: unknown, archivePath: string): string | undefined {
@@ -443,7 +439,7 @@ class DialogStore {
   /** FER-605: runs a cancellable device read behind a dialog with a Cancel button. Undefined
    *  when the user cancelled; the result (or failure) is then dropped. */
   async runDeviceTask<T>(
-    title: string,
+    title: MessageKey,
     run: (requestId: string) => Promise<T>,
   ): Promise<{ value: T } | undefined> {
     const requestId = newPortableRequest();
@@ -486,7 +482,11 @@ class DialogStore {
   ): Promise<T> {
     // A cancel that fell between two steps of a batch must not be lost: the next step never starts.
     if (flow?.state === 'cancelling') {
-      throw new FsError({ code: 'cancelled', message: 'Dibatalkan', archiveCode: 'cancelled' });
+      throw new FsError({
+        code: 'cancelled',
+        message: t('extract.cancelled'),
+        archiveCode: 'cancelled',
+      });
     }
     const requestId = freshRequestId();
     const job =
@@ -557,7 +557,7 @@ class DialogStore {
     const job = d.jobId ? jobStore.get(d.jobId) : undefined;
     if (job) jobStore.dock(job);
     this._current = this.queue.shift() ?? null;
-    toast.show(`${d.title} berjalan di latar belakang (Alt+B)`);
+    toast.show(t('toast.background', { title: d.title }));
   }
 
   /** FER-55: explicitly show extract summary dialog */
@@ -570,7 +570,7 @@ class DialogStore {
   }) {
     this.open({
       kind: 'extractSummary',
-      title: summary.title ?? 'Ekstrak selesai',
+      title: summary.title ?? t('extract.done'),
       target: summary.target,
       written: summary.written,
       skipped: summary.skipped ?? 0,
@@ -606,7 +606,7 @@ class DialogStore {
           },
           cancel: () => resolve(null),
         },
-        'Password',
+        t('title.password'),
       );
     });
   }
@@ -619,7 +619,7 @@ class DialogStore {
       jobStore.holdPrompt(
         job,
         { label, open: () => this.open(d), dismiss: () => this.dropDialog(d) },
-        `${label} diperlukan: ${subject}`,
+        t('job.needsPassword', { label, subject }),
       );
       return;
     }
@@ -651,7 +651,10 @@ class DialogStore {
     show: () => void,
   ): void {
     if (job.docked) {
-      jobStore.finish(job, outcome, { summary, result: { label: 'Lihat hasil', open: show } });
+      jobStore.finish(job, outcome, {
+        summary,
+        result: { label: t('dialog.seeResult'), open: show },
+      });
       return;
     }
     jobStore.finish(job, outcome, { summary, silent: true });
@@ -669,7 +672,7 @@ class DialogStore {
 
   /** Explains why a volume cannot be opened, extracted or tested alone. Falls back to the
    *  backend's own message when the folder check is unavailable. */
-  async showMultipart(archivePath: string, fallbackMessage: string, title = 'Arsip multipart') {
+  async showMultipart(archivePath: string, fallbackMessage: string, title = t('title.multipart')) {
     let info: ArchiveMultipartInfo | null = null;
     try {
       info = await archiveMultipartCheck(archivePath);
@@ -709,7 +712,7 @@ class DialogStore {
     if (!pane) return;
     const target = pane.cursorEntry() ?? null;
     if (!target) {
-      this.open({ kind: 'error', title: 'Rename', message: 'Select exactly one entry first.' });
+      this.open({ kind: 'error', title: t('title.rename'), message: t('error.selectOne') });
       return;
     }
     this.open({ kind: 'rename', path: target.path, original: target.name });
@@ -750,7 +753,7 @@ class DialogStore {
     const paths = explicitPaths ?? src?.selectedPaths() ?? [];
     const target = explicitTarget ?? dst?.path;
     if ((!explicitTarget && (!src || !dst)) || !target || paths.length === 0) {
-      this.open({ kind: 'error', title: 'Copy', message: 'Nothing selected.' });
+      this.open({ kind: 'error', title: t('title.copy'), message: t('common.nothingSelected') });
       return;
     }
 
@@ -768,8 +771,8 @@ class DialogStore {
       if (kind === 'move') {
         this.open({
           kind: 'error',
-          title: 'Move',
-          message: 'Moving out of an archive is not supported. Use Extract instead.',
+          title: t('title.move'),
+          message: t('error.moveFromArchive'),
         });
         return;
       }
@@ -794,7 +797,7 @@ class DialogStore {
       this.runExtractQueue(
         [{ archivePath: srcArchiveRoot, memberPaths, baseMemberPath }],
         target,
-        'Extract',
+        t('title.extract'),
         () => refreshPanesMatching(target),
       );
       return;
@@ -804,8 +807,8 @@ class DialogStore {
     if (isInArchive(target)) {
       this.open({
         kind: 'error',
-        title: kind === 'copy' ? 'Copy' : 'Move',
-        message: 'Cannot copy into an archive. Open the archive and extract instead.',
+        title: t(kind === 'copy' ? 'title.copy' : 'title.move'),
+        message: t('error.copyIntoArchive'),
       });
       return;
     }
@@ -824,8 +827,8 @@ class DialogStore {
     } catch (e) {
       this.open({
         kind: 'error',
-        title: kind === 'copy' ? 'Copy' : 'Move',
-        message: e instanceof FsError ? e.message : String(e),
+        title: t(kind === 'copy' ? 'title.copy' : 'title.move'),
+        message: errorText(e),
       });
     }
   }
@@ -835,16 +838,20 @@ class DialogStore {
     const toDevice = isPortablePath(target);
     const fromDevice = paths.some(isPortablePath);
     const refuse = (message: string) =>
-      this.open({ kind: 'error', title: kind === 'copy' ? 'Copy' : 'Move', message });
+      this.open({
+        kind: 'error',
+        title: t(kind === 'copy' ? 'title.copy' : 'title.move'),
+        message,
+      });
     if (kind === 'move') {
-      refuse('Moving from or to a portable device is not supported. Copy instead.');
+      refuse(t('device.noMove'));
     } else if (toDevice && fromDevice) {
-      refuse('Copying between device folders is not supported.');
+      refuse(t('device.noDeviceToDevice'));
     } else if (toDevice ? paths.some((p) => archiveRootOf(p) !== null) : isInArchive(target)) {
-      refuse('Copying between an archive and a portable device is not supported.');
+      refuse(t('device.noArchive'));
     } else {
       try {
-        const planned = await this.runDeviceTask('Reading the device…', (requestId) =>
+        const planned = await this.runDeviceTask('device.reading', (requestId) =>
           (toDevice ? portablePlanCopyTo : portablePlanCopyFrom)(paths, target, requestId),
         );
         if (!planned) return;
@@ -881,7 +888,7 @@ class DialogStore {
     if (!pane) return;
     const paths = pane.selectedPaths();
     if (paths.length === 0) {
-      this.open({ kind: 'error', title: 'Delete', message: 'Nothing selected.' });
+      this.open({ kind: 'error', title: t('title.delete'), message: t('common.nothingSelected') });
       return;
     }
     this.open({ kind: 'delete', paths, permanent });
@@ -893,7 +900,7 @@ class DialogStore {
     if (!pane) return;
     const paths = pane.selectedPaths();
     if (paths.length === 0) {
-      this.open({ kind: 'error', title: 'Pack', message: 'Nothing selected.' });
+      this.open({ kind: 'error', title: t('title.pack'), message: t('common.nothingSelected') });
       return;
     }
     this.open({ kind: 'pack', paths, target: defaultPackTarget(pane.path, format), format });
@@ -913,15 +920,15 @@ class DialogStore {
     if (archives.length === 0) {
       this.open({
         kind: 'error',
-        title: 'Unpack',
-        message: 'Select an archive file (.zip, .7z or .rar) first.',
+        title: t('title.unpack'),
+        message: t('error.selectArchive'),
       });
       return;
     }
     this.runExtractQueue(
       archives.map((archivePath) => ({ archivePath, memberPaths: [] })),
       dst.path,
-      'Unpack',
+      t('title.unpack'),
       () => dst.refresh(),
     );
   }
@@ -992,7 +999,7 @@ class DialogStore {
       preflightOne(job)
         .then(() => preflightFrom(index + 1))
         .catch((e: unknown) => {
-          const msg = e instanceof FsError ? e.message : String(e);
+          const msg = errorText(e);
           // FER-73: the structured code decides, never the message text.
           if (!isPasswordError(e)) {
             wipePasswords(passwords);
@@ -1001,7 +1008,9 @@ class DialogStore {
               return;
             }
             const member = e instanceof FsError ? e.memberPath : undefined;
-            const displayMsg = member ? `Gagal di: ${sanitizeMemberPath(member)}\n${msg}` : msg;
+            const displayMsg = member
+              ? t('extract.failedAt', { member: sanitizeMemberPath(member), detail: msg })
+              : msg;
             this.open({ kind: 'error', title: errorTitle, message: displayMsg });
             return;
           }
@@ -1063,17 +1072,17 @@ class DialogStore {
         wipePasswords(passwords);
         refreshPanesMatching(target);
         onDone?.();
-        const parts = [`${batchWritten} ditulis`];
-        if (batchSkipped > 0) parts.push(`${batchSkipped} dilewati`);
-        if (batchRenamed > 0) parts.push(`${batchRenamed} dinamai ulang`);
-        const text = `Ekstrak selesai: ${parts.join(', ')}`;
+        const parts = [t('extract.written', { count: batchWritten })];
+        if (batchSkipped > 0) parts.push(t('extract.skipped', { count: batchSkipped }));
+        if (batchRenamed > 0) parts.push(t('extract.renamed', { count: batchRenamed }));
+        const text = t('extract.doneWith', { parts: parts.join(', ') });
         const any = batchWritten > 0 || batchSkipped > 0 || batchRenamed > 0;
         if (flow.docked) {
           jobStore.finish(flow, 'done', {
-            summary: any ? text : `${errorTitle} selesai`,
+            summary: any ? text : t('extract.titleDone', { title: errorTitle }),
             result: any
               ? {
-                  label: 'Lihat hasil',
+                  label: t('dialog.seeResult'),
                   open: () =>
                     this.showExtractSummary({
                       written: batchWritten,
@@ -1121,8 +1130,12 @@ class DialogStore {
         } catch (e: unknown) {
           if (isCancelledError(e)) {
             // Members that finished stay (they are whole); the one in flight was discarded.
-            failBatch('canceled', 'Dibatalkan', () =>
-              this.open({ kind: 'error', title: errorTitle, message: EXTRACT_CANCELLED }),
+            failBatch('canceled', t('extract.cancelled'), () =>
+              this.open({
+                kind: 'error',
+                title: errorTitle,
+                message: t('extract.cancelledBody'),
+              }),
             );
             return;
           }
@@ -1136,7 +1149,7 @@ class DialogStore {
                 cancel: () => {
                   wipePasswords(passwords);
                   jobStore.finish(flow, 'canceled', {
-                    summary: 'Dibatalkan: password tidak diberikan',
+                    summary: t('extract.cancelledNoPassword'),
                     silent: true,
                   });
                 },
@@ -1145,26 +1158,27 @@ class DialogStore {
                   void attempt(pw);
                 },
               },
-              'Password',
+              t('title.password'),
             );
             return;
           }
           const member = e instanceof FsError ? e.memberPath : undefined;
-          const msg = e instanceof FsError ? e.message : String(e);
+          const msg = errorText(e);
           if (isMultipartError(e)) {
             failBatch(
               'failed',
-              `${errorTitle} gagal: ${baseName(job.archivePath)}`,
+              t('extract.titleFailed', { title: errorTitle, name: baseName(job.archivePath) }),
               () => void this.showMultipart(job.archivePath, msg, errorTitle),
             );
             return;
           }
           const displayMsg = member
-            ? `Gagal di: ${sanitizeMemberPath(member)}
-${msg}`
+            ? t('extract.failedAt', { member: sanitizeMemberPath(member), detail: msg })
             : msg;
-          failBatch('failed', `${errorTitle} gagal: ${baseName(job.archivePath)}`, () =>
-            this.open({ kind: 'error', title: errorTitle, message: displayMsg }),
+          failBatch(
+            'failed',
+            t('extract.titleFailed', { title: errorTitle, name: baseName(job.archivePath) }),
+            () => this.open({ kind: 'error', title: errorTitle, message: displayMsg }),
           );
           return;
         }
@@ -1179,8 +1193,8 @@ ${msg}`
       target,
       () => runFrom(0),
       () =>
-        failBatch('canceled', 'Dibatalkan', () =>
-          this.open({ kind: 'error', title: errorTitle, message: EXTRACT_CANCELLED }),
+        failBatch('canceled', t('extract.cancelled'), () =>
+          this.open({ kind: 'error', title: errorTitle, message: t('extract.cancelledBody') }),
         ),
     );
   }
@@ -1203,8 +1217,8 @@ ${msg}`
     if (archives.length === 0) {
       this.open({
         kind: 'error',
-        title: 'Test archive',
-        message: 'Select an archive file (.zip, .7z or .rar) first.',
+        title: t('title.testArchive'),
+        message: t('error.selectArchive'),
       });
       return;
     }
@@ -1219,7 +1233,7 @@ ${msg}`
     // FER-578: the whole run is ONE job (docked once, stays docked for the next archive).
     const flow = jobStore.begin({
       kind: 'test',
-      title: 'Test archive',
+      title: t('title.testArchive'),
       subject: archives[0] ?? '',
     });
     for (let i = 0; i < archives.length; i++) {
@@ -1231,7 +1245,7 @@ ${msg}`
       reports.push(item);
       if (item.status === 'cancelled') {
         for (const rest of archives.slice(i + 1)) {
-          reports.push(cancelledItem(rest, 'Belum diuji karena dibatalkan.'));
+          reports.push(cancelledItem(rest, t('test.note.notStarted')));
         }
         break;
       }
@@ -1239,10 +1253,10 @@ ${msg}`
     const cancelled = reports.some((r) => r.status === 'cancelled') || flow.state === 'cancelling';
     const problems = reports.filter((r) => r.status !== 'passed').length;
     const title = cancelled
-      ? 'Test archive dibatalkan'
+      ? t('test.title.cancelled')
       : problems === 0
-        ? 'Archive test passed'
-        : `Archive test: ${problems} problem(s)`;
+        ? t('test.title.passed')
+        : t('test.title.problems', { count: problems });
     this.settleJob(flow, cancelled ? 'canceled' : problems === 0 ? 'done' : 'failed', title, () =>
       this.open({ kind: 'testReport', title, reports }),
     );
@@ -1264,7 +1278,7 @@ ${msg}`
         let wrong = false;
         try {
           const report = await this.withProgress(
-            { title: 'Test archive', archivePath, position },
+            { title: t('title.testArchive'), archivePath, position },
             (requestId) => archiveTest(archivePath, password, requestId),
             flow,
           );
@@ -1272,9 +1286,9 @@ ${msg}`
           if (item.status !== 'passwordRequired') break;
           wrong = item.wrongPassword === true;
         } catch (e: unknown) {
-          const message = e instanceof FsError ? e.message : String(e);
+          const message = errorText(e);
           if (isCancelledError(e)) {
-            item = cancelledItem(archivePath, 'Dibatalkan saat diuji.');
+            item = cancelledItem(archivePath, t('test.note.cancelled'));
             break;
           }
           if (!isPasswordError(e)) {
@@ -1307,7 +1321,7 @@ ${msg}`
           flow,
         );
         if (typed === null) {
-          item.note = 'Password tidak diberikan.';
+          item.note = t('test.note.noPassword');
           break;
         }
         password = typed;
@@ -1332,7 +1346,11 @@ ${msg}`
     if (!pane) return;
     const names = pane.selectedPaths();
     if (names.length === 0) {
-      this.open({ kind: 'error', title: 'Save Selection', message: 'Nothing selected.' });
+      this.open({
+        kind: 'error',
+        title: t('title.saveSelection'),
+        message: t('common.nothingSelected'),
+      });
       return;
     }
     this.open({ kind: 'saveSelection', parent: pane.path, names });

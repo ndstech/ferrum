@@ -230,7 +230,7 @@ describe('FER-510: the RAR option waits for the probe, even when opened as rar',
     const { container } = render(Dialogs);
     await tick();
     await vi.waitFor(() => {
-      expect(container.textContent).toContain('WinRAR tidak tersedia');
+      expect(container.textContent).toContain('WinRAR is not available');
     });
     expect(container.textContent).toContain('belum dikonfirmasi');
     expect(container.textContent).toContain('ZIP');

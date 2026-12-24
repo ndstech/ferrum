@@ -69,10 +69,10 @@ describe('Sidebar activity sections (FER-257)', () => {
     await screen.findByText('Alpha');
     const recent = screen.getByRole('group', { name: 'Recent' });
     expect(recent.textContent).toContain('Alpha');
-    expect(recent.textContent).toContain('2 kunjungan');
+    expect(recent.textContent).toContain('2 visits');
     const frequent = screen.getByRole('group', { name: 'Frequent' });
     expect(frequent.textContent).toContain('Beta');
-    expect(frequent.textContent).toContain('5 kunjungan');
+    expect(frequent.textContent).toContain('5 visits');
     expect(screen.getByRole('button', { name: 'Pinned' })).toBeTruthy();
     expect(screen.getByTitle('/pinned')).toBeTruthy();
     expect(screen.getByText('Favorites')).toBeTruthy();
@@ -81,26 +81,26 @@ describe('Sidebar activity sections (FER-257)', () => {
   it('shows explicit empty messages for Recent and Frequent', async () => {
     render(Sidebar);
     const recent = await screen.findByRole('group', { name: 'Recent' });
-    expect(recent.textContent).toContain('Belum ada folder yang baru dibuka');
+    expect(recent.textContent).toContain('No recently opened folders yet');
     const frequent = screen.getByRole('group', { name: 'Frequent' });
-    expect(frequent.textContent).toContain('Belum ada folder yang sering dibuka');
-    expect(screen.getByText('Ctrl+Shift+D untuk pin folder aktif')).toBeTruthy();
+    expect(frequent.textContent).toContain('No frequently opened folders yet');
+    expect(screen.getByText('Ctrl+Shift+D pins the active folder')).toBeTruthy();
   });
 
   it('shows an explicit unavailable state instead of vanishing', async () => {
     ipc.activityState.mockImplementation(async () => null);
     activity.available = false;
     render(Sidebar);
-    const note = await screen.findByText(/Riwayat Activity tidak tersedia \(offline\)/);
+    const note = await screen.findByText(/Activity history is unavailable \(offline\)/);
     expect(note.getAttribute('role')).toBe('status');
     expect(screen.queryByRole('group', { name: 'Recent' })).toBeNull();
-    expect(screen.queryByText('Lihat semua Activity…')).toBeNull();
+    expect(screen.queryByText('View all Activity…')).toBeNull();
   });
 
   it('private session hides suggestions and says so', async () => {
     activity.privateSession = true;
     render(Sidebar);
-    await screen.findByText(/Sesi privat/);
+    await screen.findByText(/Private session/);
     expect(screen.queryByRole('group', { name: 'Recent' })).toBeNull();
     expect(screen.queryByRole('group', { name: 'Frequent' })).toBeNull();
   });
@@ -109,7 +109,7 @@ describe('Sidebar activity sections (FER-257)', () => {
     ipc.activityRecent.mockResolvedValue([item('Alpha')] as never);
     render(Sidebar);
     const hide = (await screen.findByRole('button', {
-      name: 'Sembunyikan Alpha dari saran',
+      name: 'Hide Alpha from suggestions',
     })) as HTMLButtonElement;
     expect(hide.tabIndex).toBeGreaterThanOrEqual(0);
     expect(hide.hidden).toBe(false);
@@ -126,6 +126,6 @@ describe('Sidebar activity sections (FER-257)', () => {
       { path: '/pinned', label: 'Pinned', kind: 'folder' },
     ] as never);
     render(Sidebar);
-    expect(await screen.findByRole('button', { name: 'Lepas pin Pinned' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Unpin Pinned' })).toBeTruthy();
   });
 });

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t, type MessageKey } from '../i18n/index.svelte';
+  import { errorText } from '../i18n/errors';
   /**
    * FER-601: the Recycle Bin view, a full page like Activity. Lists what the current user deleted on
    * local drives; restores (with the shared Skip / Overwrite / Rename conflict dialog), deletes for
@@ -29,11 +31,11 @@
 
   let { onclose }: { onclose?: () => void } = $props();
 
-  const COLUMNS: { key: RecycleSortKey; label: string }[] = [
-    { key: 'name', label: 'Name' },
-    { key: 'location', label: 'Original location' },
-    { key: 'deleted', label: 'Date deleted' },
-    { key: 'size', label: 'Size' },
+  const COLUMNS: { key: RecycleSortKey; label: MessageKey }[] = [
+    { key: 'name', label: 'recycle.col.name' },
+    { key: 'location', label: 'recycle.col.location' },
+    { key: 'deleted', label: 'recycle.col.deleted' },
+    { key: 'size', label: 'recycle.col.size' },
   ];
 
   let entries = $state.raw<RecycleEntry[]>([]);
@@ -66,7 +68,7 @@
       const known = new Set(entries.map((e) => e.id));
       for (const id of selected) if (!known.has(id)) selected.delete(id);
     } catch (e) {
-      loadError = message(e);
+      loadError = errorText(e);
       entries = [];
       selected.clear();
     } finally {
@@ -80,13 +82,12 @@
     listEl?.focus();
   });
 
-  const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
-  const items = (n: number) => (n === 1 ? '1 item' : `${n} items`);
+  const items = (n: number) => t('common.items', { count: n });
 
   function showFailures(title: string, failed: RecycleFailure[]) {
     if (failed.length === 0) return;
     const lines = failed.slice(0, 10).map((f) => (f.name ? `${f.name}: ${f.message}` : f.message));
-    if (failed.length > 10) lines.push(`… and ${failed.length - 10} more`);
+    if (failed.length > 10) lines.push(t('recycle.more', { count: failed.length - 10 }));
     dialogs.open({ kind: 'error', title, message: lines.join('\n') });
   }
 
@@ -97,7 +98,7 @@
     try {
       await action();
     } catch (e) {
-      dialogs.open({ kind: 'error', title, message: message(e) });
+      dialogs.open({ kind: 'error', title, message: errorText(e) });
     } finally {
       working = false;
       await load();
@@ -110,13 +111,13 @@
     policy: RestorePolicy,
     conflictIds: string[],
   ) {
-    await run('Restore', async () => {
+    await run(t('recycle.title.restore'), async () => {
       const report = await recycleRestore(ids, targetDir, policy, conflictIds);
-      const parts = [`Restored ${items(report.restored)}`];
-      if (report.renamed) parts.push(`${report.renamed} renamed`);
-      if (report.skipped) parts.push(`${report.skipped} skipped`);
+      const parts = [t('recycle.restored', { count: report.restored })];
+      if (report.renamed) parts.push(t('recycle.renamedCount', { count: report.renamed }));
+      if (report.skipped) parts.push(t('recycle.skippedCount', { count: report.skipped }));
       toast.show(parts.join(', '));
-      showFailures('Some items were not restored', report.failed);
+      showFailures(t('recycle.notRestored'), report.failed);
     });
   }
 
@@ -130,7 +131,7 @@
       const possible = ids.filter((id) => !blocked.has(id));
       working = false;
       if (possible.length === 0) {
-        showFailures('These items cannot be restored', plan.blocked);
+        showFailures(t('recycle.cannotRestore'), plan.blocked);
         return;
       }
       const go = async (policy: RestorePolicy, conflictIds: string[]) => {
@@ -144,9 +145,9 @@
       const destinations = [...new Set(plan.conflicts.map((c) => c.destination))];
       dialogs.open({
         kind: 'extractConflicts',
-        title: 'Restore conflicts',
-        confirmLabel: 'Res&tore',
-        target: targetDir ?? 'the original location',
+        title: t('recycle.conflictsTitle'),
+        confirmLabel: t('recycle.conflictsConfirm'),
+        target: targetDir ?? t('recycle.originalLocation'),
         conflicts: destinations.map((d) => ({ memberPath: d, destinationPath: d })),
         run: (policy) => {
           dialogs.close();
@@ -158,7 +159,7 @@
       });
     } catch (e) {
       working = false;
-      dialogs.open({ kind: 'error', title: 'Restore', message: message(e) });
+      dialogs.open({ kind: 'error', title: t('recycle.title.restore'), message: errorText(e) });
     }
   }
 
@@ -180,15 +181,15 @@
     if (targets.length === 0 || working) return;
     dialogs.open({
       kind: 'confirmDanger',
-      title: 'Delete permanently',
-      message: `Permanently delete ${items(targets.length)}? This cannot be undone.`,
+      title: t('title.deletePermanently'),
+      message: t('recycle.askDelete', { count: targets.length }),
       items: targets.map((e) => e.originalPath),
-      confirmLabel: 'Delete permanently',
+      confirmLabel: t('dialog.delete.confirmPermanent'),
       run: () =>
-        void run('Delete permanently', async () => {
+        void run(t('title.deletePermanently'), async () => {
           const report = await recycleDelete(targets.map((e) => e.id));
-          toast.show(`Deleted ${items(report.deleted)} permanently`);
-          showFailures('Some items were not deleted', report.failed);
+          toast.show(t('recycle.deleted', { count: report.deleted }));
+          showFailures(t('recycle.notDeleted'), report.failed);
         }),
     });
   }
@@ -197,14 +198,14 @@
     if (working) return;
     dialogs.open({
       kind: 'confirmDanger',
-      title: 'Empty Recycle Bin',
-      message: `Permanently delete everything in the Recycle Bin on all drives (${items(entries.length)} listed)? This cannot be undone.`,
+      title: t('recycle.emptyTitle'),
+      message: t('recycle.askEmpty', { count: entries.length }),
       items: [],
-      confirmLabel: 'Empty Recycle Bin',
+      confirmLabel: t('recycle.emptyTitle'),
       run: () =>
-        void run('Empty Recycle Bin', async () => {
+        void run(t('recycle.emptyTitle'), async () => {
           await recycleEmpty();
-          toast.show('Recycle Bin emptied');
+          toast.show(t('recycle.emptied'));
         }),
     });
   }
@@ -288,32 +289,37 @@
   class="modal"
   role="dialog"
   aria-modal="true"
-  aria-label="Recycle Bin"
+  aria-label={t('recycle.title')}
   tabindex="-1"
   bind:this={modalEl}
   use:dialog={pageOpts}
 >
   <header>
-    <h2>Recycle Bin</h2>
-    <button class="icon" title="Close" aria-label="Close" onclick={() => onclose?.()}>
+    <h2>{t('recycle.title')}</h2>
+    <button
+      class="icon"
+      title={t('common.close')}
+      aria-label={t('common.close')}
+      onclick={() => onclose?.()}
+    >
       <Icon name="close" size={11} />
     </button>
   </header>
 
   <div class="toolbar">
     <button type="button" disabled={busy || chosen.length === 0} onclick={restoreSelected}>
-      <Mnemonic label="&Restore" />
+      <Mnemonic label={t('recycle.restore')} />
     </button>
     <button type="button" disabled={busy || chosen.length === 0} onclick={restoreToFolder}>
-      <Mnemonic label="Restore &to..." />
+      <Mnemonic label={t('recycle.restoreTo')} />
     </button>
     <button type="button" class="danger" disabled={busy || chosen.length === 0} onclick={askDelete}>
-      <Mnemonic label="&Delete permanently" />
+      <Mnemonic label={t('recycle.delete')} />
     </button>
     <input
       type="search"
-      aria-label="Filter"
-      placeholder="Filter by name or location"
+      aria-label={t('recycle.filter')}
+      placeholder={t('recycle.filterPlaceholder')}
       spellcheck="false"
       bind:value={filter}
       oninput={() => {
@@ -323,7 +329,7 @@
       }}
     />
     <button type="button" disabled={busy} onclick={() => void load()}>
-      <Mnemonic label="Re&fresh" />
+      <Mnemonic label={t('recycle.refresh')} />
     </button>
     <button
       type="button"
@@ -331,13 +337,13 @@
       disabled={busy || (entries.length === 0 && unreadable === 0)}
       onclick={askEmpty}
     >
-      <Mnemonic label="&Empty Recycle Bin" />
+      <Mnemonic label={t('recycle.empty')} />
     </button>
   </div>
 
   {#if loadError}<p class="banner error" role="alert">{loadError}</p>{/if}
   {#if unreadable > 0}
-    <p class="banner" role="status">{items(unreadable)} could not be read and is not listed.</p>
+    <p class="banner" role="status">{t('recycle.unreadable', { count: unreadable })}</p>
   {/if}
 
   <div class="table">
@@ -346,11 +352,11 @@
         <button
           type="button"
           class="col {c.key}"
-          aria-label="Sort by {c.label}"
+          aria-label={t('recycle.sortBy', { column: t(c.label) })}
           aria-pressed={sort.key === c.key}
           onclick={() => (sort = nextSort(sort, c.key))}
         >
-          {c.label}{sort.key === c.key ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
+          {t(c.label)}{sort.key === c.key ? (sort.dir === 1 ? ' ▲' : ' ▼') : ''}
         </button>
       {/each}
     </div>
@@ -358,7 +364,7 @@
     <div
       class="body"
       role="listbox"
-      aria-label="Deleted items"
+      aria-label={t('recycle.list')}
       aria-multiselectable="true"
       aria-busy={busy}
       tabindex="0"
@@ -395,13 +401,15 @@
 
   <p class="meta" role="status">
     {#if loading}
-      Loading…
+      {t('common.loading')}
     {:else if entries.length === 0}
-      The Recycle Bin is empty.
+      {t('recycle.isEmpty')}
     {:else if rows.length === 0}
-      No item matches the filter.
+      {t('recycle.noMatch')}
     {:else}
-      {items(rows.length)}{chosen.length > 0 ? `, ${chosen.length} selected` : ''}
+      {chosen.length > 0
+        ? t('recycle.selected', { items: items(rows.length), count: chosen.length })
+        : items(rows.length)}
     {/if}
   </p>
 </div>

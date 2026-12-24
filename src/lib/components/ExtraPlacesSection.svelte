@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   /**
    * Sidebar Places > OneDrive and Linux (FER-603). Entries come from env / the WSL registry list;
    * clicking opens the path in the active pane through the normal (async) navigation, so a slow
@@ -70,16 +71,16 @@
   <button class="item" onclick={() => (ui.recycleBinOpen = true)}>
     <span class="row">
       <span class="itemIcon"><Icon name="trash" size={15} /></span>
-      <span class="label">Recycle Bin</span>
+      <span class="label">{t('sidebar.recycleBin')}</span>
     </span>
   </button>
 </div>
 
 {#if ui.showOneDrivePlace && onedrive.length > 0}
-  {@render group('OneDrive', 'cloud', onedrive)}
+  {@render group(t('sidebar.oneDrive'), 'cloud', onedrive)}
 {/if}
 {#if ui.showLinuxPlace && wsl.length > 0}
-  {@render group('Linux', 'terminal', wsl)}
+  {@render group(t('sidebar.linux'), 'terminal', wsl)}
 {/if}
 
 <style>

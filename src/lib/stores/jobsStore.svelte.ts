@@ -18,6 +18,7 @@ import {
   type ArchiveProgressEvent,
 } from '../ipc/archive';
 import { toast } from './toastStore.svelte';
+import { t } from '../i18n/index.svelte';
 
 export type JobKind = 'pack' | 'extract' | 'test' | 'verify' | 'delete';
 export type JobState =
@@ -320,7 +321,7 @@ class JobsStore {
     job.state = 'needsInput';
     job.summary = summary;
     toast.show(`${summary} (Alt+B)`, 6000, {
-      label: 'Buka',
+      label: t('toast.openJob'),
       run: () => this.openPrompt(job),
     });
   }
@@ -362,7 +363,7 @@ class JobsStore {
     }
     job.state = 'queued';
     job.docked = true;
-    job.summary = 'Menunggu ekstrak lain ke folder yang sama';
+    job.summary = t('job.waitingTarget');
     const q = this.targetWaiters.get(key) ?? [];
     q.push({ job, start, abort });
     this.targetWaiters.set(key, q);
@@ -422,7 +423,7 @@ class JobsStore {
 }
 
 function outcomeLabel(o: 'done' | 'failed' | 'canceled'): string {
-  return o === 'done' ? 'selesai' : o === 'failed' ? 'gagal' : 'dibatalkan';
+  return t(`job.outcome.${o}`);
 }
 
 export const jobs = new JobsStore();

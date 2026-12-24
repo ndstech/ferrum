@@ -539,8 +539,8 @@ test.describe('F2-12 archive navigation E2E', () => {
     await expect(report).toBeVisible();
     await expect(report).toContainText('Archive test passed');
     await expect(report).toContainText('sample.zip');
-    await expect(report).toContainText('Lulus');
-    await expect(report).toContainText('dtk');
+    await expect(report).toContainText('Passed');
+    await expect(report).toContainText('0.01 s');
     const invocations = await page.evaluate(
       () =>
         (

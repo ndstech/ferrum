@@ -108,19 +108,19 @@ test.describe('FER-474 Settings > Indexer (mock IPC)', () => {
   test('not installed: status and fallback text, no mode change offered', async ({ page }) => {
     injectTauriMock(page, false);
     const dialog = await openIndexer(page);
-    await expect(dialog.getByTestId('indexer-status')).toContainText('Tidak terpasang');
-    await expect(dialog.getByText(/belum terpasang/)).toBeVisible();
-    await expect(dialog.getByRole('button', { name: /Ganti ke/ })).toHaveCount(0);
+    await expect(dialog.getByTestId('indexer-status')).toContainText('Not installed');
+    await expect(dialog.getByText(/is not installed/)).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /Switch to/ })).toHaveCount(0);
   });
 
   test('raising to High performance needs the privacy acknowledgement', async ({ page }) => {
     injectTauriMock(page, true);
     const dialog = await openIndexer(page);
-    await expect(dialog.getByTestId('indexer-mode')).toContainText('Bersama');
-    await dialog.getByRole('button', { name: 'Ganti ke High performance…' }).click();
+    await expect(dialog.getByTestId('indexer-mode')).toContainText('Shared');
+    await dialog.getByRole('button', { name: 'Switch to High performance…' }).click();
     const confirm = page.getByRole('alertdialog');
-    await expect(confirm).toContainText('pengguna lain');
-    const go = confirm.getByRole('button', { name: 'Ganti mode' });
+    await expect(confirm).toContainText('other user account profiles');
+    const go = confirm.getByRole('button', { name: 'Change mode' });
     await expect(go).toBeDisabled();
 
     // Escape closes only the confirmation, not Settings.
@@ -129,10 +129,10 @@ test.describe('FER-474 Settings > Indexer (mock IPC)', () => {
     await expect(dialog).toBeVisible();
     expect(await calls(page)).toEqual([]);
 
-    await dialog.getByRole('button', { name: 'Ganti ke High performance…' }).click();
+    await dialog.getByRole('button', { name: 'Switch to High performance…' }).click();
     await page.getByRole('alertdialog').getByRole('checkbox').check();
-    await page.getByRole('alertdialog').getByRole('button', { name: 'Ganti mode' }).click();
-    await expect(dialog.getByTestId('indexer-message')).toContainText('Mode diganti');
+    await page.getByRole('alertdialog').getByRole('button', { name: 'Change mode' }).click();
+    await expect(dialog.getByTestId('indexer-message')).toContainText('Mode changed');
     await expect(dialog.getByTestId('indexer-mode')).toContainText('High performance');
     expect(await calls(page)).toEqual([{ mode: 'high_performance', confirmed: true }]);
   });

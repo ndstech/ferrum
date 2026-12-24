@@ -181,7 +181,7 @@ test.describe('background jobs (FER-578)', () => {
     await page.keyboard.press('Escape');
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
     expect(await calls(page, 'archive_cancel_request')).toHaveLength(0);
-    await expect(page.getByTestId('toast')).toContainText('latar belakang');
+    await expect(page.getByTestId('toast')).toContainText('in the background');
     await expect(page.getByTestId('ops-badge')).toHaveText('1');
     // Focus is back on the file list.
     await expect(left().locator('[data-pane-list]')).toBeFocused();
@@ -210,7 +210,7 @@ test.describe('background jobs (FER-578)', () => {
     // The pack ends while the user works: a toast, no dialog, no focus theft.
     await row('inner.txt').click();
     await finish(page, requestId, 'C:\\Users\\demo\\big.zip');
-    await expect(page.getByTestId('toast')).toContainText('Pack selesai');
+    await expect(page.getByTestId('toast')).toContainText('Pack finished');
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
     await expect(page.getByTestId('ops-badge')).toHaveCount(0);
     await expect(left().locator('[data-pane-list]')).toBeFocused();
@@ -231,13 +231,13 @@ test.describe('background jobs (FER-578)', () => {
     expect(await calls(page, 'archive_cancel_request')).toHaveLength(0);
     const requestId = String((await calls(page, 'archive_create'))[0]!.args['requestId']);
     await finish(page, requestId, 'x');
-    await expect(page.getByTestId('toast')).toContainText('Pack selesai');
+    await expect(page.getByTestId('toast')).toContainText('Pack finished');
 
     // A second pack: Batal cancels, nothing is docked.
     await page.keyboard.press('Alt+F5');
     await page.keyboard.press('Alt+p');
     await expect(progressDlg()).toBeVisible();
-    await progressDlg().getByRole('button', { name: 'Batal' }).click();
+    await progressDlg().getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(async () => (await calls(page, 'archive_cancel_request')).length).toBe(1);
     await expect(progressDlg()).toHaveCount(0);
   });
@@ -254,7 +254,7 @@ test.describe('background jobs (FER-578)', () => {
     // The user keeps working; then the backend asks for a password.
     await row('docs').click();
     await fail(page, first, { code: 'io', message: 'needs one', archiveCode: 'passwordRequired' });
-    await expect(page.getByTestId('toast')).toContainText('Password diperlukan');
+    await expect(page.getByTestId('toast')).toContainText('Password required');
     await expect(page.getByTestId('toast-action')).toBeVisible();
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
     await expect(page.getByTestId('ops-badge')).toHaveText('1');
@@ -288,12 +288,12 @@ test.describe('background jobs (FER-578)', () => {
       writtenEntries: 3,
     });
     await finish(page, secondId);
-    await expect(page.getByTestId('toast')).toContainText('Ekstrak selesai: 3 ditulis');
+    await expect(page.getByTestId('toast')).toContainText('Extraction finished: 3 written');
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
 
     // The result is kept behind "Lihat hasil".
     await page.keyboard.press('Alt+B');
-    await page.getByRole('button', { name: 'Lihat hasil' }).click();
+    await page.getByRole('button', { name: 'View result' }).click();
     await expect(page.locator('[role="dialog"][data-kind="extractSummary"]')).toContainText('3');
   });
 
@@ -322,7 +322,7 @@ test.describe('background jobs (FER-578)', () => {
     await expect(page.getByTestId('toast')).toContainText('Archive test passed');
     await expect(page.locator('[role="dialog"]')).toHaveCount(0);
     await page.keyboard.press('Alt+B');
-    await page.getByRole('button', { name: 'Lihat hasil' }).click();
+    await page.getByRole('button', { name: 'View result' }).click();
     await expect(page.locator('[role="dialog"][data-kind="testReport"]')).toContainText(
       'Archive test passed',
     );

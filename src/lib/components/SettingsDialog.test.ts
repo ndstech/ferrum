@@ -150,10 +150,10 @@ describe('SettingsDialog file operations', () => {
 
   it('FER-471: default copy threads and priority are editable', async () => {
     render(SettingsDialog);
-    const threads = screen.getByRole('combobox', { name: 'Thread copy' }) as HTMLSelectElement;
+    const threads = screen.getByRole('combobox', { name: 'Copy threads' }) as HTMLSelectElement;
     expect(threads.value).toBe('0');
     expect(Array.from(threads.options).map((o) => o.textContent?.trim())).toEqual([
-      'Otomatis',
+      'Automatic',
       '1',
       '2',
       '4',
@@ -162,11 +162,11 @@ describe('SettingsDialog file operations', () => {
     ]);
     await fireEvent.change(threads, { target: { value: '8' } });
     expect(prefs.fileOperations.copyThreads).toBe(8);
-    await fireEvent.change(screen.getByRole('combobox', { name: 'Prioritas copy' }), {
+    await fireEvent.change(screen.getByRole('combobox', { name: 'Copy priority' }), {
       target: { value: 'background' },
     });
     expect(prefs.fileOperations.copyPriority).toBe('background');
-    const safe = screen.getByRole('switch', { name: 'Tulis aman (flush) untuk copy' });
+    const safe = screen.getByRole('switch', { name: 'Safe write (flush) when copying' });
     expect((safe as HTMLInputElement).checked).toBe(false);
     await fireEvent.click(safe);
     expect(prefs.fileOperations.copySafeWrite).toBe(true);
@@ -220,7 +220,7 @@ describe('SettingsDialog build info (FER-548)', () => {
     });
 
     const { host } = renderDialog();
-    const btn = host.getByRole('button', { name: /Salin info build/i });
+    const btn = host.getByRole('button', { name: /Copy build info/i });
     expect(btn.getAttribute('title')).toContain('Ferrum 0.2.12');
     await fireEvent.click(btn);
 

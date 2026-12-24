@@ -5,6 +5,7 @@
    */
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import { t } from '../i18n/index.svelte';
   import { isInTauri } from '../ipc/tauri';
   import { onPortableChanged, portableDevices, type PortableDevice } from '../ipc/portable';
   import { activePane } from '../stores/panesRegistry.svelte';
@@ -43,8 +44,8 @@
 </script>
 
 {#if devices.length > 0}
-  <div class="section" role="group" aria-label="Devices">
-    <div class="sectionTitle">Devices</div>
+  <div class="section" role="group" aria-label={t('sidebar.devices')}>
+    <div class="sectionTitle">{t('sidebar.devices')}</div>
     {#each devices as d (d.id)}
       {@const here = current.startsWith(d.path.toLowerCase())}
       <button

@@ -4,6 +4,7 @@
  * the single place that turns structured IPC errors into honest dialogs;
  * components and registry actions never invoke the shell backend directly.
  */
+import { t } from '../i18n/index.svelte';
 import { activePane } from './panesRegistry.svelte';
 import {
   associateWith,
@@ -29,7 +30,7 @@ class ShellStore {
       // Accepted by the OS → Activity receipt (gated by pause/private window).
       activity.recordFileOpen(path);
     } catch (e) {
-      this.fail('Open', e);
+      this.fail(t('title.open'), e);
     } finally {
       this.busy = false;
     }
@@ -43,7 +44,7 @@ class ShellStore {
     try {
       await openTerminal(pane.path, ui.terminal);
     } catch (e) {
-      this.fail('Open Terminal Here', e);
+      this.fail(t('action.commands.prompt'), e);
     } finally {
       this.busy = false;
     }
@@ -56,7 +57,7 @@ class ShellStore {
     try {
       await openTerminal(path, ui.terminal);
     } catch (e) {
-      this.fail('Open Terminal Here', e);
+      this.fail(t('action.commands.prompt'), e);
     } finally {
       this.busy = false;
     }
@@ -69,7 +70,7 @@ class ShellStore {
     try {
       await openInVsCode(paths);
     } catch (e) {
-      this.fail('Open in VS Code', e);
+      this.fail(t('action.commands.vscode'), e);
     } finally {
       this.busy = false;
     }
@@ -82,7 +83,7 @@ class ShellStore {
     try {
       await openAdminTerminal(path, ui.terminal);
     } catch (e) {
-      this.fail('Open Terminal Here as Administrator', e);
+      this.fail(t('action.commands.adminPrompt'), e);
     } finally {
       this.busy = false;
     }
@@ -98,7 +99,7 @@ class ShellStore {
     try {
       await associateWith(path);
     } catch (e) {
-      this.fail('Associate With', e);
+      this.fail(t('title.associate'), e);
     } finally {
       this.busy = false;
     }
@@ -111,7 +112,7 @@ class ShellStore {
     try {
       await printFile(path);
     } catch (e) {
-      this.fail('Print', e);
+      this.fail(t('title.print'), e);
     } finally {
       this.busy = false;
     }

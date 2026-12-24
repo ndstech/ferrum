@@ -42,9 +42,9 @@ describe('Settings › Indexer (FER-474)', () => {
     api.indexerStatus.mockResolvedValue(running());
     ui.syncJournalSkip = false;
     render(IndexerSettingsSection);
-    const box = screen.getByRole('checkbox', { name: /Sync cepat dengan journal indexer/ });
+    const box = screen.getByRole('checkbox', { name: /Fast sync with the indexer journal/ });
     expect((box as HTMLInputElement).checked).toBe(false);
-    expect(screen.getByTestId('indexer-sync-journal-skip-risk').textContent).toContain('7 hari');
+    expect(screen.getByTestId('indexer-sync-journal-skip-risk').textContent).toContain('7 days');
     await fireEvent.click(box);
     expect(ui.syncJournalSkip).toBe(true);
     await fireEvent.click(box);
@@ -77,7 +77,7 @@ describe('Settings › Indexer (FER-474)', () => {
     );
     const r = render(IndexerSettingsSection);
     expect((await screen.findByTestId('indexer-index')).textContent).toMatch(
-      /Sedang membangun indeks \(D: 42%\)/,
+      /Building the index \(D: 42%\)/,
     );
     r.unmount();
     api.indexerStatus.mockResolvedValue(
@@ -96,17 +96,17 @@ describe('Settings › Indexer (FER-474)', () => {
       }),
     );
     const r2 = render(IndexerSettingsSection);
-    expect((await screen.findByTestId('indexer-index')).textContent).toMatch(/Siap/);
+    expect((await screen.findByTestId('indexer-index')).textContent).toMatch(/Ready/);
     r2.unmount();
     api.indexerStatus.mockResolvedValue(running({ index: 'ready', degraded: true }));
     const r3 = render(IndexerSettingsSection);
     expect((await screen.findByTestId('indexer-index')).textContent).toMatch(
-      /degraded.*scan biasa/s,
+      /degraded.*normal scanning/is,
     );
     r3.unmount();
     api.indexerStatus.mockResolvedValue(running({ reachable: false, scmState: 'stopped' }));
     render(IndexerSettingsSection);
-    expect((await screen.findByTestId('indexer-index')).textContent).toMatch(/Service mati/);
+    expect((await screen.findByTestId('indexer-index')).textContent).toMatch(/Service is off/);
   });
 
   it('shows the fallback when the service is not installed', async () => {
@@ -114,8 +114,8 @@ describe('Settings › Indexer (FER-474)', () => {
       running({ installed: false, reachable: false, scmState: null, mode: null, version: null }),
     );
     render(IndexerSettingsSection);
-    expect(await screen.findByText(/belum terpasang/)).toBeTruthy();
-    expect(screen.getByTestId('indexer-status').textContent).toMatch(/Tidak terpasang/);
+    expect(await screen.findByText(/is not installed/)).toBeTruthy();
+    expect(screen.getByTestId('indexer-status').textContent).toMatch(/Not installed/);
     expect(screen.queryByRole('button', { name: /Ganti ke/ })).toBeNull();
   });
 
@@ -131,7 +131,7 @@ describe('Settings › Indexer (FER-474)', () => {
       }),
     );
     render(IndexerSettingsSection);
-    expect(await screen.findByText(/di luar Program Files/)).toBeTruthy();
+    expect(await screen.findByText(/outside Program Files/)).toBeTruthy();
   });
 
   it('shows installed-but-stopped without offering a mode change', async () => {
@@ -139,8 +139,8 @@ describe('Settings › Indexer (FER-474)', () => {
       running({ scmState: 'stopped', reachable: false, mode: null }),
     );
     render(IndexerSettingsSection);
-    expect(await screen.findByText(/tidak menjawab/)).toBeTruthy();
-    expect(screen.getByTestId('indexer-status').textContent).toMatch(/Berhenti/);
+    expect(await screen.findByText(/does not answer/)).toBeTruthy();
+    expect(screen.getByTestId('indexer-status').textContent).toMatch(/Stopped/);
     expect(screen.queryByRole('button', { name: /Ganti ke/ })).toBeNull();
   });
 
@@ -163,9 +163,9 @@ describe('Settings › Indexer (FER-474)', () => {
     await waitFor(() =>
       expect(screen.getByTestId('indexer-mode').textContent).toMatch(/High performance/),
     );
-    expect(screen.getByTestId('indexer-status').textContent).toMatch(/Berjalan/);
+    expect(screen.getByTestId('indexer-status').textContent).toMatch(/Running/);
     expect(screen.getByTestId('indexer-status').textContent).toMatch(/0\.1\.0/);
-    expect(screen.getByRole('button', { name: 'Ganti ke Bersama…' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Switch to Shared…' })).toBeTruthy();
   });
 
   it('lowering privacy needs the explicit acknowledgement in the dialog', async () => {
@@ -177,32 +177,34 @@ describe('Settings › Indexer (FER-474)', () => {
     });
     render(IndexerSettingsSection);
     await fireEvent.click(
-      await screen.findByRole('button', { name: 'Ganti ke High performance…' }),
+      await screen.findByRole('button', { name: 'Switch to High performance…' }),
     );
     const dlg = screen.getByRole('alertdialog');
-    expect(dlg.textContent).toMatch(/profil akun\s+pengguna lain/);
+    expect(dlg.textContent).toMatch(/other user account\s+profiles/);
     expect(dlg.textContent).toMatch(/UAC/);
-    const go = screen.getByRole('button', { name: 'Ganti mode' }) as HTMLButtonElement;
+    const go = screen.getByRole('button', { name: 'Change mode' }) as HTMLButtonElement;
     expect(go.disabled).toBe(true);
     await fireEvent.click(go);
     expect(api.indexerSetMode).not.toHaveBeenCalled();
-    await fireEvent.click(screen.getByRole('checkbox', { name: /Saya mengerti/ }));
+    await fireEvent.click(screen.getByRole('checkbox', { name: /I understand/ }));
     expect(go.disabled).toBe(false);
     await fireEvent.click(go);
     await waitFor(() =>
       expect(api.indexerSetMode).toHaveBeenCalledExactlyOnceWith('high_performance', true),
     );
-    expect((await screen.findByTestId('indexer-message')).textContent).toMatch(/Mode diganti/);
+    expect((await screen.findByTestId('indexer-message')).textContent).toMatch(/Mode changed/);
   });
 
   it('cancel and Escape close the dialog without changing anything', async () => {
     api.indexerStatus.mockResolvedValue(running({ mode: 'high_performance' }));
     render(IndexerSettingsSection);
-    await fireEvent.click(await screen.findByRole('button', { name: 'Ganti ke Bersama…' }));
-    expect(screen.getByRole('alertdialog').textContent).toMatch(/difilter sesuai hak akses/);
-    await fireEvent.click(screen.getByRole('button', { name: 'Batal' }));
+    await fireEvent.click(await screen.findByRole('button', { name: 'Switch to Shared…' }));
+    expect(screen.getByRole('alertdialog').textContent).toMatch(
+      /filtered by each user's access rights/,
+    );
+    await fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(screen.queryByRole('alertdialog')).toBeNull();
-    await fireEvent.click(screen.getByRole('button', { name: 'Ganti ke Bersama…' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Switch to Shared…' }));
     const dlg = screen.getByRole('alertdialog');
     const parentKey = vi.fn();
     dlg.parentElement!.addEventListener('keydown', parentKey);
@@ -217,11 +219,11 @@ describe('Settings › Indexer (FER-474)', () => {
     api.indexerSetMode.mockRejectedValue(new IndexerError('declined'));
     render(IndexerSettingsSection);
     await fireEvent.click(
-      await screen.findByRole('button', { name: 'Ganti ke High performance…' }),
+      await screen.findByRole('button', { name: 'Switch to High performance…' }),
     );
-    await fireEvent.click(screen.getByRole('checkbox', { name: /Saya mengerti/ }));
-    await fireEvent.click(screen.getByRole('button', { name: 'Ganti mode' }));
-    expect(await screen.findByText(/Izin administrator ditolak/)).toBeTruthy();
-    expect(screen.getByTestId('indexer-mode').textContent).toMatch(/Bersama/);
+    await fireEvent.click(screen.getByRole('checkbox', { name: /I understand/ }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Change mode' }));
+    expect(await screen.findByText(/Administrator permission was declined/)).toBeTruthy();
+    expect(screen.getByTestId('indexer-mode').textContent).toMatch(/Shared/);
   });
 });

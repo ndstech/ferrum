@@ -12,6 +12,7 @@ import {
   portableOpen,
   withPortable,
 } from './portable';
+import { setLocale } from '../i18n/index.svelte';
 import { crumbsOf } from '../crumbs';
 import { parentOf, rootOf } from '../format';
 import { actions, isEnabled } from '../actions';
@@ -188,7 +189,7 @@ describe('incomplete listings and cancelling (H2, L6)', () => {
   it('keeps a notice until a complete listing', async () => {
     lost = 2;
     await portableList(DIR);
-    expect(portableNotice(DIR)).toContain('2 item(s)');
+    expect(portableNotice(DIR)).toContain('2 items');
     lost = 0;
     await portableList(DIR);
     expect(portableNotice(DIR)).toBe('');
@@ -239,5 +240,18 @@ describe('whether the whole device folder is copied (N2a)', () => {
       expect(dialogs.current, String(marked)).toMatchObject({ wholeFolder: whole });
       off();
     }
+  });
+});
+
+describe('device texts follow the language (FER-610)', () => {
+  it('translates the incomplete-listing notice when it is read', async () => {
+    setLocale('en');
+    lost = 1;
+    await portableList(DIR);
+    expect(portableNotice(DIR)).toContain('Incomplete list: 1 item on the device');
+    setLocale('id');
+    expect(portableNotice(DIR)).toContain('Daftar tidak lengkap: 1 item di perangkat');
+    setLocale('en');
+    lost = 0;
   });
 });

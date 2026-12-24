@@ -136,7 +136,7 @@ test.describe('sidebar drives (FER-496)', () => {
     await page.goto('/');
     const f = drive(page, 'F');
     await expect(f).toContainText('CD/DVD Drive (F:)');
-    await expect(f).toContainText('tidak ada media');
+    await expect(f).toContainText('no media');
     await expect(f.locator('.bar')).toHaveCount(0);
     await f.click({ force: true });
     await expect(drive(page, 'F')).not.toHaveAttribute('aria-current', 'true');
@@ -149,7 +149,7 @@ test.describe('sidebar drives (FER-496)', () => {
     await page.goto('/');
     const z = drive(page, 'Z');
     await expect(z).toContainText('Network Drive (Z:)');
-    await expect(z).toContainText('tidak tersedia');
+    await expect(z).toContainText('unavailable');
     await expect(z.locator('.bar')).toHaveCount(0);
     await drive(page, 'D').click();
     await expect(drive(page, 'D')).toHaveAttribute('aria-current', 'true');
@@ -158,7 +158,7 @@ test.describe('sidebar drives (FER-496)', () => {
   test('slow list_drives does not freeze the UI', async ({ page }) => {
     injectTauriMock(page, REAL, 1500);
     await page.goto('/');
-    await expect(sidebar(page)).toContainText('Memuat drive');
+    await expect(sidebar(page)).toContainText('Loading drives');
     // Rest of the sidebar stays interactive while the query is pending.
     await page.getByRole('button', { name: 'Tree' }).click();
     await page.getByRole('button', { name: 'Places' }).click();

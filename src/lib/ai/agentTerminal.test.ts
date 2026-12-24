@@ -177,7 +177,7 @@ describe('context submenu', () => {
     expect(contextMenu.isOpen).toBe(true);
     expect(contextMenu.owner).toBe(owner);
     const labels = contextMenu.items.map((i) => ('label' in i ? i.label : '-'));
-    expect(labels).toEqual(['Buka di agent:', 'Claude Code', 'Codex', 'omp']);
+    expect(labels).toEqual(['Open in agent:', 'Claude Code', 'Codex', 'omp']);
     const omp = contextMenu.items[3];
     if ('run' in omp) omp.run();
     await Promise.resolve();

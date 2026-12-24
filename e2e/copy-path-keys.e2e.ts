@@ -109,7 +109,7 @@ test.describe('Copy path/name shortcuts (FER-483)', () => {
   test('Ctrl+1 copies the folder with a trailing backslash', async () => {
     await row('notes.txt').click();
     await page.keyboard.press('Control+1');
-    await expect(page.getByTestId('toast')).toHaveText('Disalin: path folder');
+    await expect(page.getByTestId('toast')).toHaveText('Copied: folder path');
     expect(await clip()).toEqual(['C:\\Users\\demo\\']);
   });
 
@@ -118,14 +118,14 @@ test.describe('Copy path/name shortcuts (FER-483)', () => {
     await row('notes.txt').click({ modifiers: ['Control'] });
     await row('zeta.txt').click({ modifiers: ['Control'] });
     await page.keyboard.press('Control+2');
-    await expect(page.getByTestId('toast')).toHaveText('Disalin: 3 nama');
+    await expect(page.getByTestId('toast')).toHaveText('Copied: 3 names');
     expect(await clip()).toEqual(['invoice\r\nnotes.txt\r\nzeta.txt']);
   });
 
   test('Ctrl+3 without a selection copies the cursor item path', async () => {
     await row('pack.zip').click();
     await page.keyboard.press('Control+3');
-    await expect(page.getByTestId('toast')).toHaveText('Disalin: 1 path');
+    await expect(page.getByTestId('toast')).toHaveText('Copied: 1 path');
     expect(await clip()).toEqual(['C:\\Users\\demo\\pack.zip']);
   });
 

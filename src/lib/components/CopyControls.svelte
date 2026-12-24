@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   // FER-471: live thread/priority controls of one running copy job. The numbers come from the
   // backend (events + command results); a click only asks, it never assumes.
   import { ops } from '../stores/opsStore.svelte';
@@ -21,20 +22,20 @@
   }
 </script>
 
-<div class="copyCtl" role="group" aria-label="Kontrol thread copy">
-  <span class="lab">Thread</span>
+<div class="copyCtl" role="group" aria-label={t('copyctl.group')}>
+  <span class="lab">{t('copyctl.threads')}</span>
   <button
     class="step"
-    aria-label="Kurangi thread"
-    title="Kurangi thread (worker berhenti di batas file)"
+    aria-label={t('copyctl.fewer')}
+    title={t('copyctl.fewerTitle')}
     disabled={control.threads <= COPY_THREADS_MIN}
     onclick={() => void ops.adjustCopy(id, { kind: 'down' })}>−</button
   >
   <span class="num mono" data-testid="copy-threads" aria-live="polite">{control.threads}</span>
   <button
     class="step"
-    aria-label="Tambah thread"
-    title="Tambah thread"
+    aria-label={t('copyctl.more')}
+    title={t('copyctl.more')}
     disabled={control.threads >= COPY_THREADS_MAX}
     onclick={() => void ops.adjustCopy(id, { kind: 'up' })}>+</button
   >
@@ -42,27 +43,33 @@
     <input
       type="checkbox"
       checked={control.auto}
-      aria-label="Otomatis"
+      aria-label={t('copyctl.autoLabel')}
       onchange={(e) =>
         void ops.adjustCopy(id, {
           kind: 'auto',
           enabled: (e.currentTarget as HTMLInputElement).checked,
         })}
     />
-    Otomatis
+    {t('copyctl.autoLabel')}
   </label>
   <span class="prio">
-    <span class="lab">Prioritas</span>
-    <select aria-label="Prioritas copy" value={control.priority} onchange={setPriority}>
-      <option value="normal">Normal</option>
-      <option value="background">Latar belakang</option>
+    <span class="lab">{t('copyctl.priority')}</span>
+    <select aria-label={t('copyctl.priorityLabel')} value={control.priority} onchange={setPriority}>
+      <option value="normal">{t('copyctl.normal')}</option>
+      <option value="background">{t('copyctl.background')}</option>
     </select>
   </span>
 </div>
 <div class="hint" data-testid="copy-hint">
-  {mediaLabel(control.media)} · {control.activeWorkers} aktif{busy
-    ? ` dari ${control.threads}`
-    : ''}{control.auto ? ` · otomatis (maks ${control.autoMax})` : ''}
+  {control.media === 'network'
+    ? t('media.network')
+    : control.media === 'ssd' || control.media === 'hdd'
+      ? mediaLabel(control.media)
+      : t('media.unknown')} · {busy
+    ? t('copyctl.activeOf', { count: control.activeWorkers, total: control.threads })
+    : t('copyctl.active', { count: control.activeWorkers })}{control.auto
+    ? ` · ${t('copyctl.auto', { max: control.autoMax })}`
+    : ''}
 </div>
 
 <style>

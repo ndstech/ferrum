@@ -242,16 +242,16 @@ test.describe('FER-494 Buka di terminal (fake launcher)', () => {
     await row(page, 'q3-report.pdf').click();
     await page.keyboard.press('Control+K');
     await page.keyboard.type('terminal ai');
-    const opts = page.getByRole('option', { name: /^Buka .* di sini/ });
-    await expect(page.getByRole('option', { name: /Buka Claude Code di sini/ })).toBeVisible();
-    await expect(page.getByRole('option', { name: /Buka omp di sini/ })).toBeVisible();
-    await expect(page.getByRole('option', { name: /Buka Codex di sini/ })).toBeVisible();
+    const opts = page.getByRole('option', { name: /^Open .* here/ });
+    await expect(page.getByRole('option', { name: /Open Claude Code here/ })).toBeVisible();
+    await expect(page.getByRole('option', { name: /Open omp here/ })).toBeVisible();
+    await expect(page.getByRole('option', { name: /Open Codex here/ })).toBeVisible();
     // ACL failed / not found: not offered.
-    await expect(page.getByRole('option', { name: /Buka Antigravity di sini/ })).toHaveCount(0);
-    await expect(page.getByRole('option', { name: /Buka opencode di sini/ })).toHaveCount(0);
-    await expect(page.getByRole('option', { name: /Buka Aider di sini/ })).toBeVisible();
+    await expect(page.getByRole('option', { name: /Open Antigravity here/ })).toHaveCount(0);
+    await expect(page.getByRole('option', { name: /Open opencode here/ })).toHaveCount(0);
+    await expect(page.getByRole('option', { name: /Open Aider here/ })).toBeVisible();
     expect(await opts.count()).toBe(4);
-    await page.getByRole('option', { name: /Buka Claude Code di sini/ }).click();
+    await page.getByRole('option', { name: /Open Claude Code here/ }).click();
     await expect.poll(() => launches(page)).toHaveLength(1);
     const [req] = await launches(page);
     expect(req).toEqual({
@@ -264,9 +264,9 @@ test.describe('FER-494 Buka di terminal (fake launcher)', () => {
 
   test('context menu: "Buka di agent ▸" on a folder and on a file', async () => {
     await row(page, FOLDER).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Buka di agent ▸' }).click();
+    await page.getByRole('menuitem', { name: 'Open in agent ▸' }).click();
     const items = page.getByRole('menu', { name: 'Context menu' }).getByRole('menuitem');
-    await expect(items).toHaveText(['Buka di agent:', 'Claude Code', 'Codex', 'omp', 'Aider']);
+    await expect(items).toHaveText(['Open in agent:', 'Claude Code', 'Codex', 'omp', 'Aider']);
     await page.getByRole('menuitem', { name: 'Codex' }).click();
     await expect.poll(() => launches(page)).toHaveLength(1);
     expect((await launches(page))[0]).toEqual({
@@ -278,7 +278,7 @@ test.describe('FER-494 Buka di terminal (fake launcher)', () => {
     await expect(page.getByTestId('toast')).toContainText('Codex dapat membaca file lain');
 
     await row(page, 'q3-report.pdf').click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Buka di agent ▸' }).click();
+    await page.getByRole('menuitem', { name: 'Open in agent ▸' }).click();
     await page.getByRole('menuitem', { name: 'omp' }).click();
     await expect.poll(() => launches(page)).toHaveLength(2);
     // The file path goes to the backend, which opens its parent folder.
@@ -324,7 +324,7 @@ test.describe('FER-494 Buka di terminal (fake launcher)', () => {
     const folder = 'repo-with-aider-conf';
     const openAider = async () => {
       await row(page, folder).click({ button: 'right' });
-      await page.getByRole('menuitem', { name: 'Buka di agent ▸' }).click();
+      await page.getByRole('menuitem', { name: 'Open in agent ▸' }).click();
       await page.getByRole('menuitem', { name: 'Aider' }).click();
     };
     const answer = (a: string) =>
@@ -355,7 +355,7 @@ test.describe('FER-494 Buka di terminal (fake launcher)', () => {
 
     // Claude has its own folder-trust dialog: opened at once, the finding is only a note.
     await row(page, folder).click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Buka di agent ▸' }).click();
+    await page.getByRole('menuitem', { name: 'Open in agent ▸' }).click();
     await page.getByRole('menuitem', { name: 'Claude Code' }).click();
     await expect.poll(() => launches(page)).toHaveLength(4);
     await expect(page.getByRole('dialog')).toHaveCount(0);

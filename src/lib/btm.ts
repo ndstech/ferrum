@@ -4,6 +4,7 @@
  * The BTM is the existing operation queue wearing its Total Commander name:
  * transfers continue in the Rust worker independent of any dialog or panel.
  */
+import { t } from './i18n/index.svelte';
 import type { OperationProgress } from './ipc/types';
 
 export type BtmPhase = 'active' | 'history';
@@ -69,13 +70,13 @@ export function detailLine(op: OperationProgress): string {
   if (op.currentPath) return op.currentPath;
   switch (op.state) {
     case 'queued':
-      return 'Waiting in queue';
+      return t('queue.waiting');
     case 'completed':
-      return `${op.processedFiles} file(s) processed`;
+      return t('queue.processed', { count: op.processedFiles });
     case 'cancelled':
-      return 'Stopped by user';
+      return t('queue.stoppedByUser');
     case 'failed':
-      return op.error ?? 'Failed';
+      return op.error ?? t('queue.failed');
     default:
       return '';
   }

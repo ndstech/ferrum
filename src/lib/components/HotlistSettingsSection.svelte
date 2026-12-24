@@ -7,58 +7,49 @@
   // device names and alternate data streams are refused with a reason.
   import { hotlist } from '../stores/hotlistStore.svelte';
   import { HotlistError, type HotlistStatus } from '../ipc/hotlist';
+  import { t, type MessageKey } from '../i18n/index.svelte';
 
   let input = $state('');
   let editing = $state(false);
   let pending = $state<{ path: string | null; exists: boolean } | null>(null);
-  let message = $state('');
+  let message = $state<MessageKey | null>(null);
   let busy = $state(false);
 
-  const STATUS_TEXT: Partial<Record<HotlistStatus, string>> = {
-    missing:
-      'The hotlist file is gone from this location. Showing the last saved copy; changes are paused.',
-    cloud:
-      "The file is online-only (not downloaded). Ferrum won't download it. Make it available offline, then reload.",
-    unreadable:
-      "The file or its folder can't be read right now (drive not ready or sync pending). Showing the last saved copy; changes are paused.",
-    invalid:
-      'The file is empty or not a valid hotlist. It is left untouched; showing the last saved copy.',
-    unsafe:
-      'The chosen location is not safe to use (see below). Nothing is read from or written to it; showing the last saved copy. Pick another location or use the default.',
+  const STATUS_TEXT: Partial<Record<HotlistStatus, MessageKey>> = {
+    missing: 'hotlistSettings.status.missing',
+    cloud: 'hotlistSettings.status.cloud',
+    unreadable: 'hotlistSettings.status.unreadable',
+    invalid: 'hotlistSettings.status.invalid',
+    unsafe: 'hotlistSettings.status.unsafe',
   };
 
   /** FER-467 R7: why a location is refused. Shared by the check and by a refused saved location. */
-  const LOCATION_PROBLEMS: Record<string, string> = {
-    location_network:
-      'That location is on a network drive or another computer. Pick a folder on this PC (a synced folder such as a cloud drive is fine).',
-    location_link:
-      'That path goes through a junction or symbolic link, so the file could end up somewhere else. Use the real folder instead.',
-    location_reserved:
-      'That name is reserved by Windows (CON, NUL, COM1, …), ends in a dot or space, or is one of Ferrum’s own files. Choose another file name.',
-    location_stream:
-      'Alternate data streams (a ":" after the file name) are not allowed. Use a plain file path.',
+  const LOCATION_PROBLEMS: Record<string, MessageKey> = {
+    location_network: 'hotlistSettings.location_network',
+    location_link: 'hotlistSettings.location_link',
+    location_reserved: 'hotlistSettings.location_reserved',
+    location_stream: 'hotlistSettings.location_stream',
   };
 
-  const ERRORS: Record<string, string> = {
-    invalid_path: 'Use a full local path to a .json file, for example D:\\Drive\\hotlist.json.',
-    target_unusable:
-      "That location can't be used: the folder isn't reachable, the file isn't a hotlist, or it is online-only.",
-    target_exists: 'A hotlist already exists there. Choose to use it instead.',
-    target_missing: 'There is no hotlist file there yet.',
-    parent_missing: 'That folder does not exist.',
-    unsupported: 'Changing the location needs the desktop app.',
+  const ERRORS: Record<string, MessageKey> = {
+    invalid_path: 'hotlistSettings.invalid_path',
+    target_unusable: 'hotlistSettings.target_unusable',
+    target_exists: 'hotlistSettings.target_exists',
+    target_missing: 'hotlistSettings.target_missing',
+    parent_missing: 'hotlistSettings.parent_missing',
+    unsupported: 'hotlistSettings.unsupported',
     ...LOCATION_PROBLEMS,
   };
 
-  const where = $derived(hotlist.customLocation ?? 'Default (app settings folder)');
+  const where = $derived(hotlist.customLocation ?? t('hotlistSettings.default'));
 
   function fail(e: unknown) {
-    message = ERRORS[e instanceof HotlistError ? e.kind : ''] ?? 'That did not work.';
+    message = ERRORS[e instanceof HotlistError ? e.kind : ''] ?? 'hotlistSettings.failed';
   }
 
   async function check(path: string | null) {
     busy = true;
-    message = '';
+    message = null;
     pending = null;
     try {
       pending = { path, exists: await hotlist.api.checkLocation(path) };
@@ -74,7 +65,7 @@
     busy = true;
     try {
       hotlist.applyView(await hotlist.api.setLocation(pending.path, mode));
-      message = mode === 'move' ? 'Hotlist moved.' : 'Now using that hotlist file.';
+      message = mode === 'move' ? 'hotlistSettings.moved' : 'hotlistSettings.nowUsing';
       pending = null;
       editing = false;
     } catch (e) {
@@ -87,35 +78,34 @@
 
 <div class="hot" id="settings-hotlist" data-cat="Hotlist">
   <div class="head">
-    <div class="name">Hotlist file location</div>
-    <div class="desc">
-      Where the Directory Hotlist (Ctrl+D) is saved. Put it in a synced folder to share it between
-      PCs.
-    </div>
+    <div class="name">{t('hotlistSettings.title')}</div>
+    <div class="desc">{t('hotlistSettings.desc')}</div>
   </div>
 
   <div class="where">
     <span class="mono" data-testid="hotlist-location">{where}</span>
-    <button onclick={() => void hotlist.load()}>Reload</button>
+    <button onclick={() => void hotlist.load()}>{t('hotlistSettings.reload')}</button>
     {#if !editing}
       <button
         onclick={() => {
           editing = true;
           input = hotlist.customLocation ?? '';
           pending = null;
-          message = '';
-        }}>Change…</button
+          message = null;
+        }}>{t('hotlistSettings.change')}</button
       >
     {/if}
     {#if hotlist.customLocation && !editing}
-      <button onclick={() => void check(null)} disabled={busy}>Use default</button>
+      <button onclick={() => void check(null)} disabled={busy}
+        >{t('hotlistSettings.useDefault')}</button
+      >
     {/if}
   </div>
 
   {#if editing}
     <div class="edit">
       <input
-        aria-label="Hotlist file path"
+        aria-label={t('hotlistSettings.path')}
         bind:value={input}
         spellcheck="false"
         placeholder="D:\Drive\hotlist.json"
@@ -127,43 +117,43 @@
         }}
       />
       <button onclick={() => void check(input.trim())} disabled={busy || input.trim() === ''}
-        >Check</button
+        >{t('hotlistSettings.check')}</button
       >
       <button
         class="ghost"
         onclick={() => {
           editing = false;
           pending = null;
-          message = '';
-        }}>Cancel</button
+          message = null;
+        }}>{t('common.cancel')}</button
       >
     </div>
   {/if}
 
   {#if pending}
-    <div class="choice" role="group" aria-label="Location choice">
+    <div class="choice" role="group" aria-label={t('hotlistSettings.choice')}>
       {#if pending.exists}
-        <p>A hotlist file already exists there. Your current hotlist will not overwrite it.</p>
+        <p>{t('hotlistSettings.exists')}</p>
         <button class="primary" onclick={() => void apply('use')} disabled={busy}
-          >Use the existing file</button
+          >{t('hotlistSettings.useExisting')}</button
         >
       {:else}
-        <p>There is no hotlist file there yet.</p>
+        <p>{t('hotlistSettings.noFile')}</p>
         <button class="primary" onclick={() => void apply('move')} disabled={busy}
-          >Move my hotlist there</button
+          >{t('hotlistSettings.move')}</button
         >
       {/if}
-      <button class="ghost" onclick={() => (pending = null)}>Cancel</button>
+      <button class="ghost" onclick={() => (pending = null)}>{t('common.cancel')}</button>
     </div>
   {/if}
 
-  {#if message}<p class="msg" role="status">{message}</p>{/if}
+  {#if message}<p class="msg" role="status">{t(message)}</p>{/if}
   {#if STATUS_TEXT[hotlist.status]}
-    <p class="msg warn" role="status">{STATUS_TEXT[hotlist.status]}</p>
+    <p class="msg warn" role="status">{t(STATUS_TEXT[hotlist.status]!)}</p>
   {/if}
   {#if hotlist.locationProblem && LOCATION_PROBLEMS[hotlist.locationProblem]}
     <p class="msg warn" role="status" data-testid="location-problem">
-      {LOCATION_PROBLEMS[hotlist.locationProblem]}
+      {t(LOCATION_PROBLEMS[hotlist.locationProblem])}
     </p>
   {/if}
 </div>

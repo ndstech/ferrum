@@ -93,13 +93,13 @@ function injectTauriMock(page: Page) {
             return Promise.reject(
               fsErr(
                 'multipartNotFirst',
-                'Ini bagian 2 dari arsip multipart. Buka bagian pertama: x.part1.rar',
+                'This is part 2 of a multipart archive. Buka bagian pertama: x.part1.rar',
               ),
             );
           }
           if (loc.archivePath.endsWith('y.part1.rar')) {
             return Promise.reject(
-              fsErr('multipartMissing', 'Bagian arsip multipart hilang: y.part2.rar.'),
+              fsErr('multipartMissing', 'A part of the multipart archive is missing: y.part2.rar.'),
             );
           }
           return Promise.resolve(listing(loc));
@@ -125,13 +125,13 @@ function injectTauriMock(page: Page) {
             return Promise.reject(
               fsErr(
                 'multipartNotFirst',
-                'Ini bagian 2 dari arsip multipart. Buka bagian pertama: x.part1.rar',
+                'This is part 2 of a multipart archive. Buka bagian pertama: x.part1.rar',
               ),
             );
           }
           if (archivePath.endsWith('y.part1.rar')) {
             return Promise.reject(
-              fsErr('multipartMissing', 'Bagian arsip multipart hilang: y.part2.rar.'),
+              fsErr('multipartMissing', 'A part of the multipart archive is missing: y.part2.rar.'),
             );
           }
           return Promise.resolve({ totalFiles: 1, totalBytes: 1, conflicts: [] });
@@ -205,13 +205,13 @@ test.describe('archive jobs: cancel, password, multipart', () => {
     const requestId = (await calls(page, 'archive_extract'))[0]!.args['requestId'];
     expect(typeof requestId).toBe('string');
 
-    await progress.getByRole('button', { name: 'Batal' }).click();
+    await progress.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(async () => (await calls(page, 'archive_cancel_request')).length).toBe(1);
     expect((await calls(page, 'archive_cancel_request'))[0]!.args['requestId']).toBe(requestId);
 
     const done = page.locator('[role="dialog"][data-kind="error"]');
     await expect(done).toBeVisible();
-    await expect(done).toContainText('Dibatalkan');
+    await expect(done).toContainText('Cancelled');
     await expect(progress).toBeHidden();
   });
 
@@ -233,8 +233,8 @@ test.describe('archive jobs: cancel, password, multipart', () => {
     await expect(job).toHaveAttribute('data-state', 'canceled');
     // Nothing pops up in front of the user; the notice waits behind "Lihat hasil".
     await expect(page.locator('[role="dialog"][data-kind="error"]')).toBeHidden();
-    await job.getByRole('button', { name: 'Lihat hasil' }).click();
-    await expect(page.locator('[role="dialog"][data-kind="error"]')).toContainText('Dibatalkan');
+    await job.getByRole('button', { name: 'View result' }).click();
+    await expect(page.locator('[role="dialog"][data-kind="error"]')).toContainText('Cancelled');
   });
 
   test('Test Archive: Batal cancels with the test request id and the report says dibatalkan', async () => {
@@ -244,12 +244,12 @@ test.describe('archive jobs: cancel, password, multipart', () => {
     await expect(progress).toBeVisible();
     await expect.poll(async () => (await calls(page, 'archive_test')).length).toBe(1);
     const requestId = (await calls(page, 'archive_test'))[0]!.args['requestId'];
-    await progress.getByRole('button', { name: 'Batal' }).click();
+    await progress.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(async () => (await calls(page, 'archive_cancel_request')).length).toBe(1);
     expect((await calls(page, 'archive_cancel_request'))[0]!.args['requestId']).toBe(requestId);
     const report = page.locator('[role="dialog"][data-kind="testReport"]');
     await expect(report).toBeVisible();
-    await expect(report).toContainText('Dibatalkan');
+    await expect(report).toContainText('Cancelled');
   });
 
   test('Test Archive: Esc moves the test to the background; cancelling there marks the report', async () => {
@@ -265,9 +265,9 @@ test.describe('archive jobs: cancel, password, multipart', () => {
     await job.getByRole('button', { name: 'Cancel' }).click();
     await expect.poll(async () => (await calls(page, 'archive_cancel_request')).length).toBe(1);
     await expect(job).toHaveAttribute('data-state', 'canceled');
-    await job.getByRole('button', { name: 'Lihat hasil' }).click();
+    await job.getByRole('button', { name: 'View result' }).click();
     await expect(page.locator('[role="dialog"][data-kind="testReport"]')).toContainText(
-      'Dibatalkan',
+      'Cancelled',
     );
   });
 
@@ -282,7 +282,7 @@ test.describe('archive jobs: cancel, password, multipart', () => {
     await page.keyboard.press('Enter');
 
     // Asked again, with the wrong-password message and an empty field.
-    await expect(pw).toContainText('Password salah');
+    await expect(pw).toContainText('Wrong password');
     await expect(input).toHaveValue('');
     await page.keyboard.type('right');
     await page.keyboard.press('Enter');
@@ -307,11 +307,11 @@ test.describe('archive jobs: cancel, password, multipart', () => {
     await page.keyboard.press('Alt+F9');
     const dlg = page.locator('[role="dialog"][data-kind="multipart"]');
     await expect(dlg).toBeVisible();
-    await expect(dlg).toContainText('Ini bagian 2 dari arsip multipart');
+    await expect(dlg).toContainText('This is part 2 of a multipart archive');
     await expect(dlg).toContainText('x.part1.rar');
     expect(await calls(page, 'archive_extract')).toHaveLength(0);
 
-    await dlg.getByRole('button', { name: 'Buka bagian pertama' }).click();
+    await dlg.getByRole('button', { name: 'Open first part' }).click();
     await expect(dlg).toBeHidden();
     await expect
       .poll(async () =>
@@ -329,7 +329,7 @@ test.describe('archive jobs: cancel, password, multipart', () => {
     await page.keyboard.press('Enter');
     const dlg = page.locator('[role="dialog"][data-kind="multipart"]');
     await expect(dlg).toBeVisible();
-    await expect(dlg).toContainText('Ini bagian 2 dari arsip multipart');
+    await expect(dlg).toContainText('This is part 2 of a multipart archive');
   });
 
   test('a first part with a missing volume names it and nothing is extracted or tested', async () => {
@@ -337,9 +337,9 @@ test.describe('archive jobs: cancel, password, multipart', () => {
     await page.keyboard.press('Alt+F9');
     const dlg = page.locator('[role="dialog"][data-kind="multipart"]');
     await expect(dlg).toBeVisible();
-    await expect(dlg).toContainText('Bagian arsip multipart hilang');
+    await expect(dlg).toContainText('A part of the multipart archive is missing');
     await expect(dlg).toContainText('y.part2.rar');
-    await expect(dlg.getByRole('button', { name: 'Buka bagian pertama' })).toHaveCount(0);
+    await expect(dlg.getByRole('button', { name: 'Open first part' })).toHaveCount(0);
     expect(await calls(page, 'archive_extract')).toHaveLength(0);
     await page.keyboard.press('Escape');
     await expect(dlg).toBeHidden();

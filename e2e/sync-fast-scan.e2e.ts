@@ -106,7 +106,7 @@ test.describe('FER-472 sync fast-scan offer (mock IPC)', () => {
     const offer = page.locator('[role="dialog"][data-kind="fastScanOffer"]');
     await expect(offer).toBeVisible();
     await expect(offer).toContainText('C:\\Users\\demo');
-    await expect(offer.getByRole('button', { name: 'Scan biasa' })).toBeFocused();
+    await expect(offer.getByRole('button', { name: 'Normal scan' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(
       page.getByRole('complementary', { name: 'Synchronize Directories' }),
@@ -119,7 +119,7 @@ test.describe('FER-472 sync fast-scan offer (mock IPC)', () => {
   test('choosing the fast scan sends fastScan and explains a fallback', async () => {
     await boot(page, { eligible: true, note: 'Scan cepat dilewati: izin admin ditolak' });
     await openSync(page);
-    await page.getByRole('button', { name: 'Scan cepat (admin)' }).click();
+    await page.getByRole('button', { name: 'Fast scan (admin)' }).click();
     const panel = page.getByRole('complementary', { name: 'Synchronize Directories' });
     await expect(panel).toContainText('izin admin ditolak');
     const c = await calls(page);

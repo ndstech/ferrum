@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   import {
     PANE_SPLIT_DEFAULT,
     PANE_SPLIT_MAX,
@@ -106,7 +107,7 @@
   aria-valuemax={PANE_SPLIT_MAX * 100}
   aria-valuenow={pct}
   aria-valuetext={`${pct}% / ${100 - pct}%`}
-  aria-label="Ukuran panel"
+  aria-label={t('pane.resize')}
   onpointerdown={onPointerDown}
   onpointermove={onPointerMove}
   onpointerup={endDrag}
