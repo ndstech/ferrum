@@ -7,6 +7,7 @@
    */
   import { onMount } from 'svelte';
   import Icon from './Icon.svelte';
+  import DevicesSection from './DevicesSection.svelte';
   import { ui } from '../uiState.svelte';
   import { isInTauri } from '../ipc/tauri';
   import { listPlaces, type PlaceDto } from '../ipc/places';
@@ -61,6 +62,9 @@
     {/each}
   </div>
 {/snippet}
+
+<!-- FER-605 -->
+<DevicesSection />
 
 <!-- FER-601 -->
 <div class="section">

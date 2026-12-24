@@ -18,6 +18,7 @@ import { isInTauri } from '../ipc/tauri';
 import { SvelteSet } from 'svelte/reactivity';
 import { refreshPane } from './panesRegistry.svelte';
 import { splitArchiveLocation } from './archiveFetcher';
+import { isPortablePath } from '../ipc/portable';
 import type { PaneId } from '../uiState.svelte';
 
 /** Minimum spacing between watcher-driven refreshes of one pane. Events
@@ -133,7 +134,7 @@ class WatchStore {
       if (!wantHas(root)) want.push(root);
     };
     for (const p of this.panePaths.values()) {
-      if (p) wantAdd(this.watchRootOf(p));
+      if (p && !isPortablePath(p)) wantAdd(this.watchRootOf(p)); // FER-605: no watcher there
     }
     for (const root of [...this.watched]) {
       if (!wantHas(root)) {

@@ -314,7 +314,8 @@ export const actions: Action[] = [
     label: () => {
       const cursor = activePane()?.cursorEntry();
       if (cursor?.isDir === false) {
-        return isArchiveFile(cursor.name)
+        // FER-605: an archive on a device is opened like any file, not browsed.
+        return isArchiveFile(cursor.name) && !activePane()?.devicePane
           ? t('action.file.open.archive')
           : t('action.file.open.file');
       }
@@ -331,7 +332,9 @@ export const actions: Action[] = [
       // double-click (FER-450, Total Commander behaviour); other files go to
       // the OS association, and the shell store records the Activity receipt
       // once the OS accepted (FER-249).
-      if (cursor.isDir || isArchiveFile(cursor.name)) pane.openCursorEntry?.();
+      // FER-605: a device file opens through the pane (portable_open), never open_external.
+      if (pane.devicePane) pane.openCursorEntry?.();
+      else if (cursor.isDir || isArchiveFile(cursor.name)) pane.openCursorEntry?.();
       else if (!pane.readOnlyView && canViewInApp(cursor.name, cursor.path)) {
         // An image on a local disk opens in the built-in viewer (Shift+Enter: OS default app).
         imageViewer.show(ui.activePane, pane.visibleEntries?.() ?? [cursor], cursor.path);
@@ -1995,7 +1998,80 @@ const RECENT_TARGET_BLOCKED: ReadonlySet<string> = new Set([
   'file.decode',
 ]);
 
+/**
+ * FER-605: what works while the ACTIVE pane shows a portable device. An allow list, so that a
+ * command added later is off there until someone decides otherwise. The backend refuses device
+ * locations in every other command anyway.
+ */
+const DEVICE_PANE_ALLOWED: ReadonlySet<string> = new Set([
+  'pane.switch',
+  'nav.up',
+  'nav.root',
+  'nav.editPath',
+  'nav.historyMenu',
+  'tab.new',
+  'tab.next',
+  'tab.prev',
+  'tab.close',
+  'file.open',
+  'file.copy',
+  'file.quit',
+  'commands.back',
+  'commands.cdTree',
+  'commands.desktop',
+  'commands.systemInfo',
+  'commands.copyFolderPath',
+  'commands.copyItemNames',
+  'commands.copyItemPaths',
+  'commands.copyQuotedPaths',
+  'commands.sourceTarget',
+  'commands.openInRightPane',
+  'commands.openInLeftPane',
+  'commands.targetSource',
+  'commands.btm',
+  'go.recent',
+  'search.close',
+  'queue.panel',
+  'recycle.open',
+  'activity.open',
+  'sync.profiles.open',
+  'palette.open',
+  'app.settings',
+]);
+/** Whole groups that only change what the pane shows or marks. */
+const DEVICE_PANE_PREFIXES = ['view.', 'show.', 'theme.', 'mark.', 'select.'];
+/** These need the files on disk although their group is allowed. */
+const DEVICE_PANE_BLOCKED: ReadonlySet<string> = new Set([
+  'view.image',
+  'show.tree',
+  'show.comments',
+  'show.separateTree',
+  'show.quickView',
+  'show.programs',
+  'mark.compareDirectories',
+  'mark.saveFile',
+  'mark.loadFile',
+]);
+/** Commands that act on both panes and so need a disk folder on the other side as well. */
+const DEVICE_TARGET_BLOCKED: ReadonlySet<string> = new Set([
+  ...[...RECENT_TARGET_BLOCKED].filter((id) => id !== 'file.copy'),
+  'file.compareContent',
+  'mark.compareDirectories',
+  'commands.synchronize',
+]);
+
+function deviceAllows(action: Action): boolean {
+  if (activePane()?.devicePane === true) {
+    const listed =
+      DEVICE_PANE_ALLOWED.has(action.id) ||
+      DEVICE_PANE_PREFIXES.some((prefix) => action.id.startsWith(prefix));
+    if (!listed || DEVICE_PANE_BLOCKED.has(action.id)) return false;
+  }
+  return !(DEVICE_TARGET_BLOCKED.has(action.id) && inactivePane()?.devicePane === true);
+}
+
 export function isEnabled(action: Action): boolean {
+  if (!deviceAllows(action)) return false;
   if (RECENT_READONLY_BLOCKED.has(action.id) && activePane()?.readOnlyView === true) return false;
   if (RECENT_TARGET_BLOCKED.has(action.id) && inactivePane()?.readOnlyView === true) return false;
   return !!action.run && !action.disabledReason && (action.available?.() ?? true);

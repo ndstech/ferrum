@@ -16,6 +16,7 @@ const components = [
   'CommandPalette',
   'ContextMenu',
   'CopyControls',
+  'DevicesSection',
   'Dialogs',
   'DrivesSection',
   'ExtraPlacesSection',

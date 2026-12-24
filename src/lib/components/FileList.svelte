@@ -17,6 +17,7 @@
   import { shell } from '../stores/shellStore.svelte';
   import { renameEntry } from '../ipc/mutations';
   import { activity } from '../stores/activityStore.svelte';
+  import { isPortablePath } from '../ipc/portable';
   import { folderSizes } from '../stores/folderSizesStore.svelte';
   import { getAction, isEnabled, labelOf, runAction, shortcutLabel } from '../actions';
   import ColumnResizeHandle from './ColumnResizeHandle.svelte';
@@ -319,9 +320,11 @@
       });
     }
     if (activePane()?.cursorEntry()) add('file.open'); // folder navigates, file opens externally (F2-25)
-    // FER-607: nothing on disk to hand out inside an archive or the Recent view.
-    const virtual = activePane()?.virtualLocation === true;
-    if (r.entry.isDir) {
+    // FER-605: nothing below acts on a device row except what the registry still enables.
+    const device = isPortablePath(r.entry.path);
+    // FER-607: nothing on disk to hand out inside an archive, the Recent view or on a device.
+    const virtual = activePane()?.virtualLocation === true || device;
+    if (r.entry.isDir && !device) {
       items.push({
         label: t('action.commands.prompt'),
         run: () => void shell.openTerminalAt(r.entry.path),
@@ -345,7 +348,7 @@
     // Manual pin (spec §5/§7): acts on the RIGHT-CLICKED row — never the
     // active pane's cursor, which may belong to the other pane in dual-pane.
     // Files and folders both pin; favorites files open via the OS default.
-    if (!r.entry.isSymlink && activity.available) {
+    if (!r.entry.isSymlink && activity.available && !device) {
       const kind = r.entry.isDir ? 'folder' : 'file';
       const pinned = activity.isFavorite(r.entry.path);
       items.push({
@@ -354,7 +357,8 @@
       });
     }
     add('ai.addToChat'); // FER-486: ask the AI about the selection
-    const agentItem = agentSubmenuItem(r.entry.path); // FER-494: file -> its parent folder
+    // FER-494: file -> its parent folder
+    const agentItem = device ? undefined : agentSubmenuItem(r.entry.path);
     if (agentItem) items.push(agentItem);
     items.push({ separator: true });
     add('file.copy');
@@ -362,7 +366,7 @@
     items.push({ separator: true });
     if (selected.size <= 1) {
       add('file.rename');
-      items.push({ label: t('context.renameInline'), run: () => beginRename(r) });
+      items.push({ label: t('context.renameInline'), disabled: device, run: () => beginRename(r) });
     }
     add('file.delete');
     add('file.delete.permanent');

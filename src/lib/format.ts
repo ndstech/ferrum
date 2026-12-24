@@ -28,6 +28,8 @@ export function formatDate(ms: number): string {
  */
 export function rootOf(path: string): string {
   const p = path.replace(/\//g, '\\');
+  const device = /^mtp:\\\\[^\\]+/i.exec(p);
+  if (device) return device[0];
   const drive = /^(\\\\\?\\)?([A-Za-z]:)/.exec(p);
   if (drive) return `${drive[1] ?? ''}${drive[2]}\\`;
   const unc = /^\\\\([^\\]+)\\([^\\]+)/.exec(p);
@@ -37,6 +39,8 @@ export function rootOf(path: string): string {
 
 /** Parent path of a listing entry (".." row target). */
 export function parentOf(path: string): string {
+  // FER-605: a device itself has no parent.
+  if (/^mtp:\\\\[^\\]+\\?$/i.test(path)) return '';
   const norm = path.replace(/[\\/]+$/, '');
   const i = Math.max(norm.lastIndexOf('/'), norm.lastIndexOf('\\'));
   if (i === -1) return '';

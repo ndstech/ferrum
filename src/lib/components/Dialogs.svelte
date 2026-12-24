@@ -1,5 +1,6 @@
 <script lang="ts">
   import { createEntry, enqueueCopy, enqueueMove, renameEntry } from '../ipc/mutations';
+  import { portableCopyFrom, portableCopyTo } from '../ipc/portable';
   import { clipboardFinishCut } from '../ipc/clipboardFiles';
   import {
     deleteCancel,
@@ -37,7 +38,7 @@
     sanitizeMemberPath,
     type ArchiveTestOutcome,
   } from '../stores/dialogStore.svelte';
-  import { activePane } from '../stores/panesRegistry.svelte';
+  import { activePane, refreshPanesMatching } from '../stores/panesRegistry.svelte';
   import {
     applySavedSelection,
     matchMasks,
@@ -179,6 +180,10 @@
               ? 'rename'
               : preferred
             : 'ask';
+        // FER-605: nothing on a device is ever overwritten.
+        if (d.kind === 'copy' && d.portable === 'toDevice' && policy.startsWith('overwrite')) {
+          policy = 'ask';
+        }
         extractPolicy = 'skip';
         packLevel = 'normal';
         packLevelTouched = false;
@@ -447,15 +452,31 @@
     }
   }
 
+  /** FER-605: the device direction of a copy dialog. */
+  function portableOf(d: object): 'toDisk' | 'toDevice' | undefined {
+    return 'portable' in d ? (d.portable as 'toDisk' | 'toDevice' | undefined) : undefined;
+  }
+
+  function wholeFolderOf(d: object): boolean {
+    return 'wholeFolder' in d && d.wholeFolder === true;
+  }
+
   async function submitCopy(
     kind: 'copy' | 'move',
     paths: string[],
     target: string,
     clipboardSequence?: number,
+    portable?: 'toDisk' | 'toDevice',
+    wholeFolder = false,
   ) {
     busy = true;
     try {
-      if (kind === 'copy') await enqueueCopy(paths, target, policy);
+      if (portable === 'toDisk') await portableCopyFrom(paths, target, policy, wholeFolder);
+      else if (portable === 'toDevice') {
+        const opId = await portableCopyTo(paths, target, policy);
+        // A device folder has no watcher: list it again when the copy ends.
+        ops.watchTerminal(opId, () => refreshPanesMatching(target));
+      } else if (kind === 'copy') await enqueueCopy(paths, target, policy);
       else {
         const opId = await enqueueMove(paths, target, policy);
         // DSK-06.3: the queued move is observed to its terminal state — the
@@ -709,7 +730,14 @@
         modalEl?.querySelector<HTMLElement>('input[name="policy"]:checked')?.focus();
         return;
       }
-      void submitCopy(d.kind, d.paths, d.target, d.clipboardSequence);
+      void submitCopy(
+        d.kind,
+        d.paths,
+        d.target,
+        d.clipboardSequence,
+        portableOf(d),
+        wholeFolderOf(d),
+      );
     } else if (d?.kind === 'multipart') {
       if (d.info.kind === 'notFirst' && d.info.firstExists) dialogs.openFirstPart();
       else dialogs.close();
@@ -724,7 +752,8 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="scrim"
-    onmousedown={() => !busy && d.kind !== 'archiveProgress' && dialogs.close()}
+    onmousedown={() =>
+      !busy && d.kind !== 'archiveProgress' && d.kind !== 'deviceBusy' && dialogs.close()}
   ></div>
   <div
     class="modal"
@@ -791,7 +820,7 @@
           {/each}
         </ul>
         <div class="policies" role="radiogroup" aria-label={t('dialog.conflictPolicy')} use:roving>
-          {#each [['skip', 'dialog.policy.skip'], ['overwrite', 'dialog.policy.overwrite'], ['overwriteOlder', 'dialog.policy.overwriteOlder'], ['rename', 'dialog.policy.keepBoth']] as const as [val, label] (val)}
+          {#each ([['skip', 'dialog.policy.skip'], ['overwrite', 'dialog.policy.overwrite'], ['overwriteOlder', 'dialog.policy.overwriteOlder'], ['rename', 'dialog.policy.keepBoth']] as const).filter(([v]) => portableOf(d) !== 'toDevice' || !v.startsWith('overwrite')) as [val, label] (val)}
             <label class="check">
               <input type="radio" name="policy" bind:group={policy} value={val} disabled={busy} />
               <Mnemonic label={t(label)} />
@@ -1104,6 +1133,9 @@
           {#each d.info.missing as m (m)}<li class="mono">{m}</li>{/each}
         </ul>
       {/if}
+    {:else if d.kind === 'deviceBusy'}
+      <h2 id="dlg-title">{t(d.title)}</h2>
+      <p role="status">{t('device.busyNote')}</p>
     {:else if d.kind === 'error'}
       <h2 id="dlg-title">{d.title}</h2>
       <p style="white-space: pre-wrap;">{d.message}</p>
@@ -1180,6 +1212,11 @@
           >{t('dialog.multipart.close')}</button
         >
       </div>
+    {:else if d.kind === 'deviceBusy'}
+      <div class="actions">
+        <!-- Not focused on open: a stray Enter or Space must not cancel. -->
+        <button class="primary" onclick={() => dialogs.close()}>{t('common.cancel')}</button>
+      </div>
     {:else if d.kind !== 'error' && d.kind !== 'testReport'}
       <div class="actions">
         <button
@@ -1253,7 +1290,15 @@
         {:else if d.kind === 'copy' || d.kind === 'move'}
           <button
             class="primary"
-            onclick={() => void submitCopy(d.kind, d.paths, d.target, d.clipboardSequence)}
+            onclick={() =>
+              void submitCopy(
+                d.kind,
+                d.paths,
+                d.target,
+                d.clipboardSequence,
+                portableOf(d),
+                wholeFolderOf(d),
+              )}
             disabled={busy || (d.conflicts.length > 0 && policy === 'ask')}
           >
             <Mnemonic

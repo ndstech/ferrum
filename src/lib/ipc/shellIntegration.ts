@@ -4,6 +4,7 @@
  */
 import { invoke } from '@tauri-apps/api/core';
 import { isInTauri } from './tauri';
+import { isPortablePath } from './portable';
 
 /** `off`: Explorer opens folders. `on`: Ferrum does. `partial`: ours in part or another exe. */
 export type ShellIntegrationStatus = 'off' | 'on' | 'partial';
@@ -53,5 +54,7 @@ export async function takePendingOpens(): Promise<ShellOpenRequest[]> {
 
 export function reportPaneFolders(folders: string[]): void {
   if (!isInTauri()) return;
-  void invoke('shell_report_pane_folders', { folders }).catch(() => {});
+  // FER-605: a device folder is not a shell folder.
+  const onDisk = folders.filter((f) => !isPortablePath(f));
+  void invoke('shell_report_pane_folders', { folders: onDisk }).catch(() => {});
 }

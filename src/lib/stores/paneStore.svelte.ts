@@ -9,6 +9,7 @@ import { kindOf, type Kind } from '../kind';
 import { FsError } from '../ipc/types';
 import type { FileEntry } from '../ipc/types';
 import { listDir } from '../ipc/tauri';
+import { deviceName, isDeviceRoot } from '../ipc/portable';
 import { ui } from '../uiState.svelte';
 
 /** Display-ready row: FileEntry + derived visuals, computed once per load. */
@@ -52,6 +53,7 @@ export function baseName(path: string): string {
   const i = Math.max(norm.lastIndexOf('/'), norm.lastIndexOf('\\'));
   if (i === -1) return norm || path;
   const base = norm.slice(i + 1);
+  if (isDeviceRoot(path)) return deviceName(base);
   return base || norm; // "C:" for drive roots
 }
 
