@@ -38,6 +38,24 @@ Events: `delete://progress` `{requestId, done, total, currentName?, entries, byt
 `delete_entries` (no progress) stays for plain callers and now runs off the UI thread.
 Known limit: the Recycle Bin call (`trash` crate, `FOF_WANTNUKEWARNING`) now runs on a worker thread without an owner window; the shell's "too large for the Recycle Bin" prompt may appear behind the main window (manual check, FER-581).
 
+### Recycle Bin view (FER-601)
+
+`recycle_list() -> { entries: [{ id, name, originalPath, originalDir, deletedMs, size, isDir }], unreadable }`,
+`recycle_restore_plan(ids, targetDir?) -> { conflicts: [{ id, destination }], blocked: [{ id, name, message }] }`,
+`recycle_restore(ids, targetDir?, policy, conflictIds) -> { restored, renamed, skipped, failed }`,
+`recycle_delete(ids) -> { deleted, failed }`, `recycle_empty()`.
+
+The list is read from `<drive>:\$Recycle.Bin\<SID of the process token>\$I*` (format versions 1 and 2) on local fixed
+and removable drives. `id` is opaque (a hash of the bin, the entry name and its `$I` content); every action scans
+again and resolves it, so no path into the bin crosses IPC and a changed entry is "no longer in the Recycle Bin".
+The original path in `$I` is untrusted: restoring there needs an absolute local path on the bin's own drive made of
+safe components, outside system, protected and Startup folders. `policy` (`skip`, `overwrite`, `rename`) applies only
+to `conflictIds`; every other collision is skipped. A restore is a no-replace rename, or (other volume) the move
+engine into a staging folder on the target followed by that rename; `$I` is removed only after `$R` was moved.
+Overwrite replaces a file with a file and merges a folder into a folder; a file/folder mix is refused.
+`recycle_delete` removes `$R` with the no-follow delete walker, then `$I`. `recycle_empty` is
+`SHEmptyRecycleBinW` for all drives. The UI confirms both before calling, as for `delete_start`.
+
 ### File clipboard (FER-572)
 
 `clipboard_copy_files(paths, cut) -> u32`, `clipboard_read_files() -> { paths, cut, sequence } | null`,

@@ -56,7 +56,15 @@ describe('ExtraPlacesSection', () => {
     await waitFor(() => expect(screen.queryByRole('group', { name: 'OneDrive' })).toBeNull());
   });
 
-  it('renders nothing when there are no entries', async () => {
+  it('always offers the Recycle Bin', async () => {
+    ui.recycleBinOpen = false;
+    render(ExtraPlacesSection);
+    await fireEvent.click(screen.getByRole('button', { name: 'Recycle Bin' }));
+    expect(ui.recycleBinOpen).toBe(true);
+    ui.recycleBinOpen = false;
+  });
+
+  it('renders no group when there are no entries', async () => {
     ipc.listPlaces.mockResolvedValue({ onedrive: [], wsl: [] });
     render(ExtraPlacesSection);
     await waitFor(() => expect(ipc.listPlaces).toHaveBeenCalled());
