@@ -397,6 +397,9 @@
       get readOnlyView() {
         return recentActive;
       },
+      get virtualLocation() {
+        return inArchive || recentActive || /^[a-z][a-z0-9+.-]+:\/\//i.test(store.path);
+      },
       // Operation targets: the marks, else the cursor row (FER-492).
       selectedPaths: () => effectiveSelection(),
       markedPaths: () => [...selected],

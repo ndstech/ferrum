@@ -8,7 +8,9 @@ import { activePane } from './panesRegistry.svelte';
 import {
   associateWith,
   handleShellError,
+  openAdminTerminal,
   openExternal,
+  openInVsCode,
   openTerminal,
   printFile,
 } from '../ipc/shellOpen';
@@ -55,6 +57,32 @@ class ShellStore {
       await openTerminal(path, ui.terminal);
     } catch (e) {
       this.fail('Open Terminal Here', e);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** FER-607: open files / folders in VS Code. */
+  async openInVsCode(paths: string[]): Promise<void> {
+    if (this.busy || paths.length === 0) return;
+    this.busy = true;
+    try {
+      await openInVsCode(paths);
+    } catch (e) {
+      this.fail('Open in VS Code', e);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  /** FER-607: administrator terminal at a folder (the backend confirms first). */
+  async openAdminTerminalAt(path: string): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    try {
+      await openAdminTerminal(path, ui.terminal);
+    } catch (e) {
+      this.fail('Open Terminal Here as Administrator', e);
     } finally {
       this.busy = false;
     }

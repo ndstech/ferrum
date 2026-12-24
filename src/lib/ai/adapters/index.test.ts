@@ -161,3 +161,12 @@ describe('default capability table', () => {
     expect(closed.find((m) => m.id === 'directories.sync')).toMatchObject({ available: false });
   });
 });
+
+it('FER-607: no AI capability mirrors the VS Code or administrator-terminal actions', async () => {
+  const { readFileSync } = await import('node:fs');
+  const source = ['index.ts', '../commandsRegistry.ts']
+    .map((f) => readFileSync(`src/lib/ai/adapters/${f}`, 'utf8'))
+    .join('\n');
+  expect(source).toContain("actionIds: ['file.pack']");
+  expect(source).not.toMatch(/commands\.(vscode|adminPrompt)|open_in_vscode|open_admin_terminal/);
+});
