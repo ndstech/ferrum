@@ -74,13 +74,35 @@ export async function portableDevices(): Promise<PortableDevice[]> {
 }
 
 let requestSeq = 0;
-const nextRequest = () => `portable-${Date.now().toString(36)}-${++requestSeq}`;
+export const newPortableRequest = () => `portable-${Date.now().toString(36)}-${++requestSeq}`;
+
+/** Stops a listing, plan or open that was started with this request id. */
+export function portableCancel(requestId: string): void {
+  void call('portable_cancel', { requestId }).catch(() => {});
+}
+
+/** What a device folder listing lost, by folder path. */
+const notices = new Map<string, string>();
+
+/** A short notice for a folder whose last listing was incomplete, else ''. */
+export function portableNotice(path: string): string {
+  return notices.get(path) ?? '';
+}
+
+interface Listing {
+  entries: (FileEntry & { id: string })[];
+  skipped: number;
+  truncated: boolean;
+}
 
 export async function portableList(path: string, requestId?: string): Promise<FileEntry[]> {
-  const rows = await call<(FileEntry & { id: string })[]>('portable_list', {
-    path,
-    requestId: requestId ?? null,
-  });
+  const listing = await call<Listing>('portable_list', { path, requestId: requestId ?? null });
+  const rows = listing.entries;
+  const gaps: string[] = [];
+  if (listing.skipped > 0) gaps.push(`${listing.skipped} item(s) on the device could not be read`);
+  if (listing.truncated) gaps.push('the folder is too large: the list is cut off');
+  if (gaps.length > 0) notices.set(path, `Incomplete list: ${gaps.join('; ')}.`);
+  else notices.delete(path);
   if (rowIds.size + rows.length > MAX_ROW_IDS) rowIds.clear();
   for (const row of rows) rowIds.set(row.path, row.id);
   return rows;
@@ -95,10 +117,10 @@ export function withPortable(
 ): (path: string) => Promise<FileEntry[]> {
   let running: string | null = null;
   return async (path) => {
-    if (running !== null) void call('portable_cancel', { requestId: running }).catch(() => {});
+    if (running !== null) portableCancel(running);
     running = null;
     if (!isPortablePath(path)) return inner(path);
-    const id = (running = nextRequest());
+    const id = (running = newPortableRequest());
     try {
       // A tab restored at startup may be listed before anyone asked for the device names.
       if (deviceNames.size === 0) await portableDevices().catch(() => []);
@@ -120,15 +142,15 @@ export function portableIds(paths: string[]): string[] {
   });
 }
 
-export const portablePlanCopyFrom = (paths: string[], targetDir: string) =>
+export const portablePlanCopyFrom = (paths: string[], targetDir: string, requestId: string) =>
   call<CopyPlanDto>('portable_plan_copy_from', {
     ids: portableIds(paths),
     targetDir,
-    requestId: null,
+    requestId,
   });
 
-export const portablePlanCopyTo = (sources: string[], target: string) =>
-  call<CopyPlanDto>('portable_plan_copy_to', { sources, target, requestId: null });
+export const portablePlanCopyTo = (sources: string[], target: string, requestId: string) =>
+  call<CopyPlanDto>('portable_plan_copy_to', { sources, target, requestId });
 
 export const portableCopyFrom = (paths: string[], targetDir: string, policy: string) =>
   call<string>('portable_enqueue_copy_from', { ids: portableIds(paths), targetDir, policy });
@@ -137,9 +159,9 @@ export const portableCopyTo = (sources: string[], target: string, policy: string
   call<string>('portable_enqueue_copy_to', { sources, target, policy });
 
 /** Copy to the temp folder and open; risky file types are confirmed by the backend. */
-export async function portableOpen(path: string): Promise<boolean> {
+export async function portableOpen(path: string, requestId: string): Promise<boolean> {
   const [id] = portableIds([path]);
-  return call<boolean>('portable_open', { id, requestId: nextRequest() });
+  return call<boolean>('portable_open', { id, requestId });
 }
 
 /** A device arrived or was removed. */

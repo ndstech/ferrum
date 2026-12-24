@@ -1,7 +1,8 @@
 //! In-memory device for the tests, with the failures a phone can produce.
 
 use super::{
-    PortError, PortableBackend, ROOT_OBJECT, RawDevice, RawObject, ReadStream, WriteStream,
+    Listing, PortError, PortableBackend, ROOT_OBJECT, RawDevice, RawObject, ReadStream,
+    WriteStream, map_hresult,
 };
 use crate::ops::CancelToken;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -38,9 +39,18 @@ pub struct State {
     pub objects: Vec<Object>,
     pub faults: Faults,
     pub moved: u64,
-    pub deleted: Vec<String>,
     /// A device that keeps the half-written object of a cancelled transfer.
     pub keeps_partial: bool,
+    /// Objects whose properties cannot be read: left out of listings and counted.
+    pub unreadable: Vec<String>,
+    /// Listings are cut off after this many entries.
+    pub cut_at: Option<usize>,
+    /// Object name -> Win32 code its transfers fail with, the device staying present.
+    pub broken: Vec<(String, u32)>,
+    /// This many listings answer "busy" first.
+    pub busy: u32,
+    /// Connection resets, as the backend would report them.
+    pub generation: u64,
     next: u32,
 }
 
@@ -71,6 +81,24 @@ impl State {
         self.objects
             .iter()
             .find(|o| o.parent == parent && o.name == name)
+    }
+
+    fn broken(&self, name: &str) -> Result<(), PortError> {
+        match self.broken.iter().find(|(n, _)| n == name) {
+            Some((_, code)) => Err(map_hresult(0x8007_0000 | code)),
+            None => Ok(()),
+        }
+    }
+
+    /// Unplug and plug again: the same files under ids that now belong to other objects.
+    pub fn reuse_ids(&mut self) {
+        let files: Vec<usize> = (0..self.objects.len())
+            .filter(|i| !self.objects[*i].is_dir)
+            .collect();
+        let ids: Vec<String> = files.iter().map(|i| self.objects[*i].id.clone()).collect();
+        for (at, i) in files.iter().enumerate() {
+            self.objects[*i].id = ids[(at + 1) % ids.len()].clone();
+        }
     }
 
     fn online(&self) -> Result<(), PortError> {
@@ -139,16 +167,22 @@ impl PortableBackend for Mock {
         _device: &str,
         parent: &str,
         cancel: &CancelToken,
-    ) -> Result<Vec<RawObject>, PortError> {
+    ) -> Result<Listing, PortError> {
         if cancel.is_cancelled() {
             return Err(PortError::Cancelled);
         }
-        let state = self.lock();
+        let mut state = self.lock();
         state.online()?;
-        Ok(state
-            .objects
-            .iter()
-            .filter(|o| o.parent == parent)
+        if state.busy > 0 {
+            state.busy -= 1;
+            return Err(map_hresult(0x8007_0000 | 170));
+        }
+        let children = || state.objects.iter().filter(|o| o.parent == parent);
+        let skipped = children()
+            .filter(|o| state.unreadable.contains(&o.id))
+            .count() as u64;
+        let mut objects: Vec<RawObject> = children()
+            .filter(|o| !state.unreadable.contains(&o.id))
             .map(|o| RawObject {
                 id: o.id.clone(),
                 name: o.name.clone(),
@@ -156,7 +190,16 @@ impl PortableBackend for Mock {
                 size: if o.is_dir { None } else { o.size },
                 modified_ms: o.modified_ms,
             })
-            .collect())
+            .collect();
+        let cut = state.cut_at.filter(|n| *n < objects.len());
+        if let Some(n) = cut {
+            objects.truncate(n);
+        }
+        Ok(Listing {
+            objects,
+            skipped,
+            truncated: cut.is_some(),
+        })
     }
 
     fn open_read(
@@ -167,13 +210,13 @@ impl PortableBackend for Mock {
     ) -> Result<Box<dyn ReadStream>, PortError> {
         let state = self.lock();
         state.online()?;
-        let data = state
+        let found = state
             .objects
             .iter()
             .find(|o| o.id == object)
-            .ok_or(PortError::NotFound)?
-            .data
-            .clone();
+            .ok_or(PortError::NotFound)?;
+        state.broken(&found.name)?;
+        let data = found.data.clone();
         Ok(Box::new(Reader {
             mock: self.clone(),
             data,
@@ -191,17 +234,15 @@ impl PortableBackend for Mock {
     ) -> Result<Box<dyn WriteStream>, PortError> {
         let mut state = self.lock();
         state.online()?;
-        let id = state.keeps_partial.then(|| {
-            let id = state.add(parent, name, Some(&[]));
-            state.object(&id).size = Some(0);
-            id
-        });
+        if state.find(parent, name).is_some() {
+            return Err(PortError::Other("A duplicate name".to_string()));
+        }
+        state.broken(name)?;
+        let id = state.add(parent, name, Some(&[]));
         Ok(Box::new(Writer {
             mock: self.clone(),
-            parent: parent.to_string(),
-            name: name.to_string(),
             size,
-            partial: id,
+            id,
             data: Vec::new(),
         }))
     }
@@ -215,16 +256,17 @@ impl PortableBackend for Mock {
     ) -> Result<String, PortError> {
         let mut state = self.lock();
         state.online()?;
+        if state.find(parent, name).is_some() {
+            return Err(PortError::Other("A duplicate name".to_string()));
+        }
         Ok(state.add(parent, name, None))
     }
 
-    fn delete_created(&self, _device: &str, object: &str) -> Result<(), PortError> {
-        let mut state = self.lock();
-        state.online()?;
-        state.objects.retain(|o| o.id != object);
-        state.deleted.push(object.to_string());
-        Ok(())
+    fn generation(&self, _device: &str) -> u64 {
+        self.lock().generation
     }
+
+    fn forget(&self, _device: &str) {}
 }
 
 struct Reader {
@@ -245,10 +287,8 @@ impl ReadStream for Reader {
 
 struct Writer {
     mock: Mock,
-    parent: String,
-    name: String,
     size: u64,
-    partial: Option<String>,
+    id: String,
     data: Vec<u8>,
 }
 
@@ -272,15 +312,19 @@ impl WriteStream for Writer {
             self.size,
             "exactly the announced size"
         );
-        let id = match self.partial.take() {
-            Some(id) => id,
-            None => state.add(&self.parent, &self.name, Some(&[])),
-        };
-        let object = state.object(&id);
+        let object = state.object(&self.id);
         object.data = self.data.clone();
         object.size = Some(self.size);
         Ok(())
     }
 
-    fn abort(&mut self) {}
+    /// Cancelling the stream drops the unfinished object, unless the device is one that keeps it
+    /// or cannot be reached.
+    fn abort(&mut self) {
+        let mut state = self.mock.lock();
+        if state.plugged && !state.keeps_partial {
+            let id = self.id.clone();
+            state.objects.retain(|o| o.id != id);
+        }
+    }
 }

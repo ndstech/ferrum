@@ -56,7 +56,66 @@ pub enum PortError {
     AccessDenied,
     Full,
     Unsupported,
+    /// NOT_READY / GEN_FAILURE (HRESULT inside): one object may fail like this while the device
+    /// stays; [`Portable::explain`] checks the device list before calling it a disconnect.
+    Unavailable(u32),
+    /// Aborted by the driver, not by the user.
+    Aborted(u32),
+    /// Write access was refused when the device was opened.
+    ReadOnly,
+    /// The connection was reset since the object ids in hand were read.
+    Reset,
     Other(String),
+}
+
+/// Text of [`PortError::Reset`]; it ends a running job like a disconnect does.
+pub const RESET: &str = "The device connection was reset. Refresh and try again.";
+
+/// The one place that reads device HRESULTs.
+pub fn map_hresult(code: u32) -> PortError {
+    let is = |list: &[u32]| list.iter().any(|c| code == 0x8007_0000 | c);
+    // DEVICE_NOT_CONNECTED, NO_SUCH_DEVICE, DEVICE_REMOVED.
+    if is(&[1167, 433, 1617]) {
+        PortError::Disconnected
+    // NOT_READY, GEN_FAILURE.
+    } else if is(&[21, 31]) {
+        PortError::Unavailable(code)
+    } else if is(&[121, 1460]) {
+        PortError::Timeout
+    // OPERATION_ABORTED, CANCELLED: by the driver. Our own cancel is seen on the token.
+    } else if is(&[995, 1223]) {
+        PortError::Aborted(code)
+    } else if is(&[2, 3, 1168]) {
+        PortError::NotFound
+    } else if is(&[170]) {
+        PortError::Busy
+    } else if is(&[5]) {
+        PortError::AccessDenied
+    // DISK_FULL, HANDLE_DISK_FULL or STG_E_MEDIUMFULL.
+    } else if is(&[39, 112]) || code == 0x8003_0070 {
+        PortError::Full
+    // E_NOTIMPL, ERROR_NOT_SUPPORTED.
+    } else if code == 0x8000_4001 || is(&[50]) {
+        PortError::Unsupported
+    } else {
+        PortError::Other(format!("Device error 0x{code:08X}"))
+    }
+}
+
+/// A busy device usually answers a moment later.
+pub fn retry_busy<T>(
+    cancel: &CancelToken,
+    mut attempt: impl FnMut() -> Result<T, PortError>,
+) -> Result<T, PortError> {
+    for wait in [100, 200, 400] {
+        match attempt() {
+            Err(PortError::Busy) if !cancel.is_cancelled() => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+            }
+            other => return other,
+        }
+    }
+    attempt()
 }
 
 impl From<PortError> for FsError {
@@ -82,6 +141,19 @@ impl From<PortError> for FsError {
                 ErrorCode::Unsupported,
                 "The device does not support this".to_string(),
             ),
+            PortError::Unavailable(code) => (
+                ErrorCode::Io,
+                format!("The device could not complete this (error 0x{code:08X})"),
+            ),
+            PortError::Aborted(code) => (
+                ErrorCode::Io,
+                format!("The device aborted the transfer (error 0x{code:08X})"),
+            ),
+            PortError::ReadOnly => (
+                ErrorCode::PermissionDenied,
+                "The device is read-only: it refused write access".to_string(),
+            ),
+            PortError::Reset => (ErrorCode::Io, RESET.to_string()),
             PortError::Other(message) => (ErrorCode::Io, message),
         };
         FsError::new(code, message)
@@ -106,6 +178,16 @@ pub struct RawObject {
     pub modified_ms: i64,
 }
 
+/// One folder as the driver reports it. A listing that lost entries says so.
+#[derive(Debug, Default)]
+pub struct Listing {
+    pub objects: Vec<RawObject>,
+    /// Entries that could not be read.
+    pub skipped: u64,
+    /// Cut off at [`MAX_ITEMS`].
+    pub truncated: bool,
+}
+
 pub trait ReadStream {
     /// 0 = end of the object.
     fn read(&mut self, buf: &mut [u8], cancel: &CancelToken) -> Result<usize, PortError>;
@@ -124,12 +206,7 @@ pub trait WriteStream {
 /// PnP id of [`RawDevice`], objects are WPD object ids.
 pub trait PortableBackend: Send + Sync {
     fn devices(&self) -> Result<Vec<RawDevice>, PortError>;
-    fn list(
-        &self,
-        device: &str,
-        parent: &str,
-        cancel: &CancelToken,
-    ) -> Result<Vec<RawObject>, PortError>;
+    fn list(&self, device: &str, parent: &str, cancel: &CancelToken) -> Result<Listing, PortError>;
     fn open_read(
         &self,
         device: &str,
@@ -151,9 +228,11 @@ pub trait PortableBackend: Send + Sync {
         name: &str,
         cancel: &CancelToken,
     ) -> Result<String, PortError>;
-    /// Remove an object that a failed `create_file` of this process left behind. The only
-    /// deletion ever made on a device; never called for anything else.
-    fn delete_created(&self, device: &str, object: &str) -> Result<(), PortError>;
+    /// Grows whenever the connection to the device was dropped or replaced: object ids read
+    /// before that must not be used again.
+    fn generation(&self, device: &str) -> u64;
+    /// The device was removed: drop its connection.
+    fn forget(&self, device: &str);
 }
 
 /// One registered row of a device listing.
@@ -171,6 +250,37 @@ pub struct Node {
     pub is_dir: bool,
     pub size: Option<u64>,
     pub modified_ms: i64,
+    /// Object id of the folder it was listed in.
+    pub parent: String,
+    /// Connection generation the object id belongs to.
+    pub generation: u64,
+}
+
+/// A registered listing.
+#[derive(Debug, Default)]
+pub struct Rows {
+    pub nodes: Vec<Node>,
+    pub skipped: u64,
+    pub truncated: bool,
+    pub generation: u64,
+}
+
+impl Rows {
+    pub fn incomplete(&self) -> bool {
+        self.skipped > 0 || self.truncated
+    }
+}
+
+/// Why a folder is not complete, for a user.
+pub fn incomplete_message(skipped: u64, truncated: bool) -> String {
+    let mut parts = Vec::new();
+    if skipped > 0 {
+        parts.push(format!("{skipped} item(s) on the device could not be read"));
+    }
+    if truncated {
+        parts.push(format!("only the first {MAX_ITEMS} items are listed"));
+    }
+    parts.join("; ")
 }
 
 #[derive(Debug, Clone, serde::Serialize)]
@@ -191,6 +301,7 @@ pub struct Folder {
     pub object: String,
     /// The device itself: it holds storages only and takes no files.
     pub is_device_root: bool,
+    pub generation: u64,
 }
 
 #[derive(Default)]
@@ -200,7 +311,21 @@ struct Registry {
     nodes: HashMap<String, Node>,
     /// (token, parent object) -> node ids in listing order.
     children: HashMap<(String, String), Vec<String>>,
+    /// (token, parent object) -> (skipped, truncated) of listings that lost entries.
+    incomplete: HashMap<(String, String), (u64, bool)>,
+    /// Removal events per token.
+    removals: HashMap<String, u64>,
+    /// Generation the cached nodes of a token belong to.
+    seen: HashMap<String, u64>,
     seq: u64,
+}
+
+impl Registry {
+    fn drop_device(&mut self, token: &str) {
+        self.nodes.retain(|_, n| n.device != token);
+        self.children.retain(|k, _| k.0 != token);
+        self.incomplete.retain(|k, _| k.0 != token);
+    }
 }
 
 pub struct Portable {
@@ -256,6 +381,7 @@ impl Portable {
         let present: HashSet<String> = registry.devices.keys().cloned().collect();
         registry.nodes.retain(|_, n| present.contains(&n.device));
         registry.children.retain(|k, _| present.contains(&k.0));
+        registry.incomplete.retain(|k, _| present.contains(&k.0));
         Ok(found
             .iter()
             .map(|d| {
@@ -294,8 +420,66 @@ impl Portable {
         }
     }
 
+    /// Current connection generation of a device; drops cached nodes of an older one.
+    pub fn generation(&self, token: &str, pnp: &str) -> u64 {
+        let backend = self.backend.generation(pnp);
+        let mut registry = self.registry();
+        let now = backend + registry.removals.get(token).copied().unwrap_or(0);
+        if registry.seen.insert(token.to_string(), now) != Some(now) {
+            registry.drop_device(token);
+        }
+        now
+    }
+
+    /// Refuse object ids read before the connection was reset.
+    pub fn check(&self, token: &str, generation: u64) -> Result<(), PortError> {
+        let pnp = self.pnp(token)?;
+        if self.generation(token, &pnp) == generation {
+            Ok(())
+        } else {
+            Err(PortError::Reset)
+        }
+    }
+
+    /// A removal event: nothing cached about that device (or any, when unknown) stays usable.
+    pub fn forget(&self, pnp: Option<&str>) {
+        let gone: Vec<(String, String)> = {
+            let mut registry = self.registry();
+            let tokens: Vec<String> = match pnp {
+                Some(pnp) => vec![token_of(pnp)],
+                None => registry.devices.keys().cloned().collect(),
+            };
+            tokens
+                .into_iter()
+                .map(|token| {
+                    *registry.removals.entry(token.clone()).or_default() += 1;
+                    registry.drop_device(&token);
+                    let id = registry.devices.get(&token).cloned().unwrap_or_default();
+                    (token, id)
+                })
+                .collect()
+        };
+        for (_, id) in gone {
+            self.backend.forget(if id.is_empty() {
+                pnp.unwrap_or_default()
+            } else {
+                &id
+            });
+        }
+    }
+
     pub fn node(&self, id: &str) -> Option<Node> {
-        self.registry().nodes.get(id).cloned()
+        let node = self.registry().nodes.get(id).cloned()?;
+        self.check(&node.device, node.generation).ok()?;
+        Some(node)
+    }
+
+    /// What the listing a node came from lost, if anything.
+    pub fn listing_gap(&self, token: &str, parent: &str) -> Option<(u64, bool)> {
+        self.registry()
+            .incomplete
+            .get(&(token.to_string(), parent.to_string()))
+            .copied()
     }
 
     /// List one folder and register its rows. An object keeps the name it had in an earlier
@@ -305,18 +489,30 @@ impl Portable {
         token: &str,
         parent: &str,
         cancel: &CancelToken,
-    ) -> Result<Vec<Node>, PortError> {
+    ) -> Result<Rows, PortError> {
         let pnp = self.pnp(token)?;
-        let mut found = self
-            .backend
-            .list(&pnp, parent, cancel)
+        let generation = self.generation(token, &pnp);
+        let listing = retry_busy(cancel, || self.backend.list(&pnp, parent, cancel))
             .map_err(|e| self.explain(token, e))?;
-        found.truncate(MAX_ITEMS);
+        if self.generation(token, &pnp) != generation {
+            return Err(PortError::Reset);
+        }
+        let Listing {
+            objects: mut found,
+            mut skipped,
+            mut truncated,
+        } = listing;
+        if found.len() > MAX_ITEMS {
+            found.truncate(MAX_ITEMS);
+            truncated = true;
+        }
         let mut seen = HashSet::new();
         found.retain(|o| {
-            !o.id.is_empty()
-                && o.id.len() <= MAX_ID_UNITS
-                && o.id != ROOT_OBJECT
+            if o.id.is_empty() || o.id.len() > MAX_ID_UNITS {
+                skipped += 1;
+                return false;
+            }
+            o.id != ROOT_OBJECT
                 && o.id != parent
                 && seen.insert(o.id.clone())
                 // The device itself holds storages (folders) only.
@@ -326,6 +522,7 @@ impl Portable {
         if registry.nodes.len() + found.len() > MAX_NODES {
             registry.nodes.clear();
             registry.children.clear();
+            registry.incomplete.clear();
         }
         let key = (token.to_string(), parent.to_string());
         let before: HashMap<String, Node> = registry
@@ -362,6 +559,8 @@ impl Portable {
                 raw_name,
                 is_dir: object.is_dir,
                 size: object.size,
+                parent: parent.to_string(),
+                generation,
                 modified_ms: if (0..=MAX_DATE_MS).contains(&object.modified_ms) {
                     object.modified_ms
                 } else {
@@ -373,8 +572,20 @@ impl Portable {
         for node in &nodes {
             registry.nodes.insert(node.id.clone(), node.clone());
         }
+        if skipped > 0 || truncated {
+            registry
+                .incomplete
+                .insert(key.clone(), (skipped, truncated));
+        } else {
+            registry.incomplete.remove(&key);
+        }
         registry.children.insert(key, ids);
-        Ok(nodes)
+        Ok(Rows {
+            nodes,
+            skipped,
+            truncated,
+            generation,
+        })
     }
 
     fn known_child(&self, token: &str, parent: &str, name: &str) -> Option<Node> {
@@ -394,6 +605,8 @@ impl Portable {
         let loc = location::parse(path)
             .ok_or_else(|| PortError::Other("Not a device folder".to_string()))?;
         let pnp = self.pnp(&loc.device)?;
+        // Also drops whatever an older connection left in the cache.
+        let generation = self.generation(&loc.device, &pnp);
         let mut object = ROOT_OBJECT.to_string();
         for segment in &loc.segments {
             let node = match self.known_child(&loc.device, &object, segment) {
@@ -409,11 +622,13 @@ impl Portable {
             }
             object = node.object;
         }
+        self.check(&loc.device, generation)?;
         Ok(Folder {
             device: loc.device,
             pnp,
             object,
             is_device_root: loc.segments.is_empty(),
+            generation,
         })
     }
 }
@@ -472,7 +687,7 @@ impl PortableBackend for NoDevices {
     fn devices(&self) -> Result<Vec<RawDevice>, PortError> {
         Ok(Vec::new())
     }
-    fn list(&self, _: &str, _: &str, _: &CancelToken) -> Result<Vec<RawObject>, PortError> {
+    fn list(&self, _: &str, _: &str, _: &CancelToken) -> Result<Listing, PortError> {
         Err(PortError::Unsupported)
     }
     fn open_read(
@@ -502,7 +717,8 @@ impl PortableBackend for NoDevices {
     ) -> Result<String, PortError> {
         Err(PortError::Unsupported)
     }
-    fn delete_created(&self, _: &str, _: &str) -> Result<(), PortError> {
-        Err(PortError::Unsupported)
+    fn generation(&self, _: &str) -> u64 {
+        0
     }
+    fn forget(&self, _: &str) {}
 }

@@ -9,8 +9,8 @@
 //! the stream and removes the object it left behind.
 
 use super::{
-    Folder, MAX_DEPTH, Node, PortError, Portable, ROOT_OBJECT, RawObject, WriteStream, location,
-    names,
+    Folder, MAX_DEPTH, Node, PortError, Portable, ROOT_OBJECT, Rows, WriteStream,
+    incomplete_message, location, names,
 };
 use crate::copy_engine::{Conflict, ConflictPolicy, CopyPlan};
 use crate::domain::OperationState;
@@ -54,7 +54,24 @@ fn cancelled() -> FsError {
 
 /// Errors after which nothing else of the job can work.
 fn fatal(e: &FsError) -> bool {
-    e.code == ErrorCode::Cancelled || e.message == super::DISCONNECTED
+    e.code == ErrorCode::Cancelled || e.message == super::DISCONNECTED || e.message == super::RESET
+}
+
+/// Longest path Explorer and most programs can use.
+const MAX_PATH_UNITS: usize = 259;
+/// `\.ferrum-part-<16 hex>.tmp`
+const TEMP_UNITS: usize = 34;
+
+/// Refused before anything is downloaded.
+fn check_length(dir: &Path, dest: &Path) -> Result<(), FsError> {
+    let units = |p: &Path| p.to_string_lossy().encode_utf16().count();
+    if units(dest) > MAX_PATH_UNITS || units(dir) + TEMP_UNITS > MAX_PATH_UNITS {
+        return Err(FsError::new(
+            ErrorCode::InvalidPath,
+            "The path is too long (over 259 characters). Choose a shorter target folder.",
+        ));
+    }
+    Ok(())
 }
 
 struct Progress<'a> {
@@ -99,7 +116,7 @@ pub struct Walked {
     pub roots: Vec<Tree>,
     pub files: u64,
     pub bytes: u64,
-    /// Folders that could not be listed.
+    /// Folders that could not be listed completely.
     pub failures: Vec<OperationFailure>,
 }
 
@@ -116,6 +133,15 @@ pub fn walk(portable: &Portable, ids: &[String], cancel: &CancelToken) -> Result
         // Chosen rows come from one folder, where names are already unique.
         if !taken.insert(names::key(&node.name)) {
             continue;
+        }
+        // The folder the chosen rows came from may itself be incomplete.
+        if let Some((skipped, truncated)) = portable.listing_gap(&node.device, &node.parent)
+            && seen.insert(format!("\0{}", node.parent))
+        {
+            walked.failures.push(OperationFailure {
+                path: "Source folder".to_string(),
+                message: incomplete_message(skipped, truncated),
+            });
         }
         if let Some(tree) = walk_node(
             portable,
@@ -158,9 +184,16 @@ fn walk_node(
     }
     let mut children = Vec::new();
     if node.is_dir {
+        portable.check(&node.device, node.generation)?;
         match portable.list_folder(&node.device, &node.object, cancel) {
-            Ok(list) => {
-                for child in list {
+            Ok(rows) => {
+                if rows.incomplete() {
+                    walked.failures.push(OperationFailure {
+                        path: node.name.clone(),
+                        message: incomplete_message(rows.skipped, rows.truncated),
+                    });
+                }
+                for child in rows.nodes {
                     if let Some(tree) =
                         walk_node(portable, child, depth + 1, seen, count, walked, cancel)?
                     {
@@ -168,7 +201,9 @@ fn walk_node(
                     }
                 }
             }
-            Err(e @ (PortError::Cancelled | PortError::Disconnected)) => return Err(e.into()),
+            Err(e @ (PortError::Cancelled | PortError::Disconnected | PortError::Reset)) => {
+                return Err(e.into());
+            }
             Err(e) => walked.failures.push(OperationFailure {
                 path: node.name.clone(),
                 message: FsError::from(e).message,
@@ -280,11 +315,12 @@ pub(super) fn receive(
     on_bytes: &mut dyn FnMut(u64),
 ) -> Result<(), FsError> {
     let pnp = portable.pnp(&node.device)?;
+    portable.check(&node.device, node.generation)?;
     let explain = |e| FsError::from(portable.explain(&node.device, e));
-    let mut stream = portable
-        .backend()
-        .open_read(&pnp, &node.object, cancel)
-        .map_err(explain)?;
+    let mut stream = super::retry_busy(cancel, || {
+        portable.backend().open_read(&pnp, &node.object, cancel)
+    })
+    .map_err(explain)?;
     let limit = node.size.unwrap_or(limit).min(limit);
     let mut buf = vec![0u8; DISK_CHUNK];
     let mut total = 0u64;
@@ -365,6 +401,7 @@ fn file_from_device(
         Target::Replace(dest) => (dest, true),
     };
     gate(&dest)?;
+    check_length(dir, &dest)?;
     progress.current = dest.to_string_lossy().into_owned();
     let (temp, mut file) = temp_file(dir)?;
     let before = progress.bytes;
@@ -499,8 +536,10 @@ pub fn copy_from_device(
     let walked = match walk(portable, ids, cancel) {
         Ok(walked) => walked,
         Err(e) => {
-            outcome.cancelled = e.code == ErrorCode::Cancelled;
-            outcome.fail(target.to_string_lossy().into_owned(), e.message);
+            outcome.cancelled = cancel.is_cancelled();
+            if !outcome.cancelled {
+                outcome.fail(target.to_string_lossy().into_owned(), e.message);
+            }
             return outcome;
         }
     };
@@ -523,7 +562,7 @@ pub fn copy_from_device(
             &mut progress,
             &mut outcome,
         ) {
-            outcome.cancelled = e.code == ErrorCode::Cancelled;
+            outcome.cancelled = cancel.is_cancelled();
             if !outcome.cancelled {
                 outcome.fail(tree.node.name.clone(), e.message);
             }
@@ -571,6 +610,10 @@ pub fn fetch_for_open(
     let dir = session.join(format!("device-{}", hex::encode(random)));
     std::fs::create_dir(&dir).map_err(FsError::from)?;
     let dest = dir.join(&node.name);
+    if let Err(e) = check_length(&dir, &dest) {
+        let _ = std::fs::remove_dir(&dir);
+        return Err(e);
+    }
     let result = (|| {
         let (part, mut file) = temp_file(&dir)?;
         receive(portable, &node, &mut file, limit, cancel, &mut |_| {})?;
@@ -720,12 +763,16 @@ fn existing(
     object: &str,
     cancel: &CancelToken,
 ) -> Result<Existing, FsError> {
-    let nodes = portable
+    portable.check(&folder.device, folder.generation)?;
+    let rows: Rows = portable
         .list_folder(&folder.device, object, cancel)
         .map_err(FsError::from)?;
-    // A cut-off listing cannot tell what exists, so nothing is written there.
-    if nodes.len() >= super::MAX_ITEMS {
-        return Err(io("This device folder has too many items to copy into"));
+    // A listing with gaps cannot tell what exists, so nothing is written there.
+    if rows.incomplete() {
+        return Err(io(format!(
+            "Nothing was written: the device folder could not be read completely ({})",
+            incomplete_message(rows.skipped, rows.truncated)
+        )));
     }
     let mut out = Existing {
         taken: HashSet::new(),
@@ -733,7 +780,7 @@ fn existing(
         modified: HashMap::new(),
         ids: HashSet::new(),
     };
-    for n in nodes {
+    for n in rows.nodes {
         for name in [&n.raw_name, &n.name] {
             out.taken.insert(names::key(name));
             out.modified.insert(names::key(name), n.modified_ms);
@@ -815,29 +862,27 @@ pub fn plan_to(
     Ok(plan)
 }
 
-/// A failed transfer may still have left an object: remove the one that is new, has our name, is
-/// a file and is SHORTER than what was being sent. A complete file is never removed, whatever
-/// else matches. Best effort (the device may be gone).
-fn remove_leftover(
+/// After a failed transfer, say so when an object of that name is on the device now. Nothing on
+/// a device is ever deleted: cancelling the stream is what drops an unfinished object.
+fn leftover_note(
     portable: &Portable,
     folder: &Folder,
     parent: &str,
     name: &str,
-    size: u64,
     have: &Existing,
-) {
-    let Ok(now): Result<Vec<RawObject>, _> =
-        portable
-            .backend()
-            .list(&folder.pnp, parent, &CancelToken::default())
-    else {
-        return;
-    };
-    for object in now {
-        let partial = object.size.is_none_or(|s| s < size);
-        if !object.is_dir && partial && object.name == name && !have.ids.contains(&object.id) {
-            let _ = portable.backend().delete_created(&folder.pnp, &object.id);
-        }
+) -> Option<String> {
+    let listing = portable
+        .backend()
+        .list(&folder.pnp, parent, &CancelToken::default());
+    match listing {
+        Ok(now) => now
+            .objects
+            .iter()
+            .any(|o| !o.is_dir && o.name == name && !have.ids.contains(&o.id))
+            .then(|| format!("\"{name}\" is on the device and may be incomplete; check it there")),
+        Err(_) => Some(format!(
+            "The device could not be checked: \"{name}\" may be incomplete there"
+        )),
     }
 }
 
@@ -878,18 +923,25 @@ fn file_to_device(
     have: &Existing,
     cancel: &CancelToken,
     progress: &mut Progress,
+    outcome: &mut Outcome,
 ) -> Result<(), FsError> {
     let explain = |e| FsError::from(portable.explain(&folder.device, e));
     let mut file = std::fs::File::open(&item.path).map_err(FsError::from)?;
     let size = file.metadata().map_err(FsError::from)?.len();
     progress.current = item.path.to_string_lossy().into_owned();
+    portable.check(&folder.device, folder.generation)?;
+    let note = |outcome: &mut Outcome| {
+        if let Some(text) = leftover_note(portable, folder, parent, name, have) {
+            outcome.fail(item.path.to_string_lossy().into_owned(), text);
+        }
+    };
     let mut stream = match portable
         .backend()
         .create_file(&folder.pnp, parent, name, size, cancel)
     {
         Ok(stream) => stream,
         Err(e) => {
-            remove_leftover(portable, folder, parent, name, size, have);
+            note(outcome);
             return Err(explain(e));
         }
     };
@@ -902,7 +954,7 @@ fn file_to_device(
     };
     stream.abort();
     drop(stream);
-    remove_leftover(portable, folder, parent, name, size, have);
+    note(outcome);
     Err(match error {
         Ok(device) => explain(device),
         Err(local) => local,
@@ -965,6 +1017,7 @@ fn folder_to_device(
             }
             have.taken.insert(names::key(&name));
             if item.is_dir {
+                portable.check(&folder.device, folder.generation)?;
                 let child = portable
                     .backend()
                     .create_folder(&folder.pnp, object, &name, cancel)
@@ -982,7 +1035,7 @@ fn folder_to_device(
             } else {
                 let before = progress.bytes;
                 file_to_device(
-                    portable, folder, object, item, &name, &have, cancel, progress,
+                    portable, folder, object, item, &name, &have, cancel, progress, outcome,
                 )?;
                 outcome.copied_files += 1;
                 outcome.copied_bytes += progress.bytes - before;
@@ -1036,7 +1089,7 @@ pub fn copy_to_device(
         )
     })();
     if let Err(e) = result {
-        outcome.cancelled = e.code == ErrorCode::Cancelled;
+        outcome.cancelled = cancel.is_cancelled();
         if !outcome.cancelled {
             outcome.fail(target_path, e.message);
         }

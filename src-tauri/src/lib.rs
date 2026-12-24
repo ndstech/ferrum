@@ -392,10 +392,14 @@ pub fn run() {
             }));
             app.handle().manage(queue);
             // FER-605: portable devices. Nothing runs until a device arrives or the UI asks.
-            app.handle().manage(portable::system());
+            let devices = portable::system();
+            app.handle().manage(devices.clone());
             let device_handle = app.handle().clone();
-            portable::notify::watch(move || {
+            portable::notify::watch(move |removed| {
                 use tauri::Emitter;
+                if let Some(removed) = removed {
+                    devices.forget(removed.0.as_deref());
+                }
                 let _ = device_handle.emit("portable://changed", ());
             });
             // FER-514 P3-7: the app's own state folders are off limits to the generic file ops.

@@ -1127,6 +1127,9 @@
           {#each d.info.missing as m (m)}<li class="mono">{m}</li>{/each}
         </ul>
       {/if}
+    {:else if d.kind === 'deviceBusy'}
+      <h2 id="dlg-title">{d.title}</h2>
+      <p role="status">This can take a while for a large folder or file.</p>
     {:else if d.kind === 'error'}
       <h2 id="dlg-title">{d.title}</h2>
       <p style="white-space: pre-wrap;">{d.message}</p>
@@ -1199,6 +1202,10 @@
     {:else if d.kind === 'extractSummary'}
       <div class="actions">
         <button class="primary" onclick={() => dialogs.close()}>Tutup</button>
+      </div>
+    {:else if d.kind === 'deviceBusy'}
+      <div class="actions">
+        <button class="primary" data-autofocus onclick={() => dialogs.close()}>Cancel</button>
       </div>
     {:else if d.kind !== 'error' && d.kind !== 'testReport'}
       <div class="actions">

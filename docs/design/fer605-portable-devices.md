@@ -20,7 +20,15 @@ Phones and cameras are shown as a separate location type, not as fake disk paths
   read an object, create an object, create a folder. A WPD implementation and an in-memory mock.
 - WPD COM objects live on one dedicated thread per device. Calls are queued to it, with a timeout
   on the caller side so a hung phone cannot freeze the UI.
-- Listing is paged and can be cancelled.
+- Listing is paged and can be cancelled. It reports entries it could not read and whether it was
+  cut off. A busy device is asked again briefly.
+- **Nothing is ever deleted on a device**: the backend trait has no delete. A cancelled or failed
+  copy cancels the stream; if an object of that name is there afterwards, the user is told its name.
+- Only `DEVICE_NOT_CONNECTED`, `NO_SUCH_DEVICE` and `DEVICE_REMOVED` mean disconnected by
+  themselves; other failures are checked against the device list. "Cancelled" is reported only
+  when the user cancelled.
+- Cached object ids are dropped on a removal event and when the connection is reset.
+- A device that refuses write access is opened read-only.
 
 ## Operations in this version
 
@@ -41,6 +49,9 @@ place, sync, search, thumbnails, AI tools. Their commands are disabled in a devi
 - Write to a temporary name in the target folder, check the size when the device reports one, then
   rename without replacing. Conflicts use the existing Skip / Overwrite / Auto-Rename dialog.
 - Cancel, unplug or a full disk removes the temporary file and reports the item as failed.
+- A target path over 259 characters is refused before the download.
+- A copy from a folder that could not be listed completely is reported as failed for that folder,
+  and nothing is written into such a folder on a device.
 - Opened files carry a mark-of-the-web.
 
 ## Unplug
@@ -65,6 +76,11 @@ disconnected" and offers to go home. Running transfers fail with that reason and
   device arrives or leaves.
 - A folder on the device that already exists is merged into; files inside it are skipped or kept
   under a new name.
+- An unfinished object that the device keeps after a cancelled copy stays there.
+- One file that the device will not describe marks its whole folder as incomplete, so nothing can
+  be copied into that folder.
+- A reset or removal that happens between the check of an object id and its use is not caught
+  (a window of microseconds).
 
 ## Manual test checklist (owner, Android phone)
 
@@ -79,7 +95,7 @@ disconnected" and offers to go home. Running transfers fail with that reason and
 6. Copy a file and a folder from disk to the phone. Check them on the phone. Copy again: only
    Skip and Keep both; nothing on the phone is overwritten.
 7. Copy a large video each way and cancel in the queue panel: no partial file on disk
-   (no `.ferrum-part-*`), no broken file on the phone.
+   (no `.ferrum-part-*`). On the phone, no broken file, or the queue entry names it.
 8. Unplug during a copy each way: the item fails with "Device disconnected", the app stays
    responsive, the pane offers "Go to home folder", no partial file on disk.
 9. Plug in again: the device returns without restarting Ferrum.

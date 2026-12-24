@@ -88,7 +88,7 @@ it runs (`portable::guard`, `InvalidPath`) and `validate_path` refuses it as wel
 | Command                      | Arguments                         | Result                                                                              |
 | ---------------------------- | --------------------------------- | ----------------------------------------------------------------------------------- |
 | `portable_devices`           | -                                 | `{ id, name, path }[]`; empty without a device                                      |
-| `portable_list`              | `path`, `requestId?`              | `FileEntry[]` plus an opaque `id` per row                                           |
+| `portable_list`              | `path`, `requestId?`              | `{ entries, skipped, truncated }`; an entry is a `FileEntry` plus an opaque `id`    |
 | `portable_cancel`            | `requestId`                       | stops a listing, plan or open                                                       |
 | `portable_plan_copy_from`    | `ids`, `targetDir`, `requestId?`  | `CopyPlan`                                                                          |
 | `portable_plan_copy_to`      | `sources`, `target`, `requestId?` | `CopyPlan`                                                                          |

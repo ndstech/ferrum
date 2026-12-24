@@ -296,7 +296,10 @@ export const actions: Action[] = [
     label: () => {
       const cursor = activePane()?.cursorEntry();
       if (cursor?.isDir === false) {
-        return isArchiveFile(cursor.name) ? 'Open archive' : 'Open with associated application';
+        // FER-605: an archive on a device is opened like any file, not browsed.
+        return isArchiveFile(cursor.name) && !activePane()?.devicePane
+          ? 'Open archive'
+          : 'Open with associated application';
       }
       return 'Open selected folder';
     },
@@ -311,7 +314,9 @@ export const actions: Action[] = [
       // double-click (FER-450, Total Commander behaviour); other files go to
       // the OS association, and the shell store records the Activity receipt
       // once the OS accepted (FER-249).
-      if (cursor.isDir || isArchiveFile(cursor.name)) pane.openCursorEntry?.();
+      // FER-605: a device file opens through the pane (portable_open), never open_external.
+      if (pane.devicePane) pane.openCursorEntry?.();
+      else if (cursor.isDir || isArchiveFile(cursor.name)) pane.openCursorEntry?.();
       else if (!pane.readOnlyView && canViewInApp(cursor.name, cursor.path)) {
         // An image on a local disk opens in the built-in viewer (Shift+Enter: OS default app).
         imageViewer.show(ui.activePane, pane.visibleEntries?.() ?? [cursor], cursor.path);

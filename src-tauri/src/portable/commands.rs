@@ -53,6 +53,15 @@ async fn blocking<T: Send + 'static>(
         .map_err(|e| FsError::new(ErrorCode::Io, e.to_string()))?
 }
 
+/// A listing for the pane: the rows and what could not be listed.
+#[derive(Debug, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PortableListing {
+    pub entries: Vec<PortableEntry>,
+    pub skipped: u64,
+    pub truncated: bool,
+}
+
 /// Run a cancellable read under `request_id` (see [`portable_cancel`]).
 async fn cancellable<T: Send + 'static>(
     request_id: Option<String>,
@@ -93,10 +102,11 @@ pub(super) fn list_entries(
     portable: &Portable,
     path: &str,
     cancel: &CancelToken,
-) -> Result<Vec<PortableEntry>, FsError> {
+) -> Result<PortableListing, FsError> {
     let folder = portable.folder(path, cancel)?;
-    let nodes = portable.list_folder(&folder.device, &folder.object, cancel)?;
-    Ok(nodes
+    let rows = portable.list_folder(&folder.device, &folder.object, cancel)?;
+    let entries = rows
+        .nodes
         .into_iter()
         .map(|n| PortableEntry {
             path: location::join(path, &n.name),
@@ -109,7 +119,12 @@ pub(super) fn list_entries(
             id: n.id,
             name: n.name,
         })
-        .collect())
+        .collect();
+    Ok(PortableListing {
+        entries,
+        skipped: rows.skipped,
+        truncated: rows.truncated,
+    })
 }
 
 #[tauri::command]
@@ -117,7 +132,7 @@ pub async fn portable_list(
     path: String,
     request_id: Option<String>,
     portable: State<'_, Arc<Portable>>,
-) -> Result<Vec<PortableEntry>, FsError> {
+) -> Result<PortableListing, FsError> {
     let portable = Arc::clone(&portable);
     cancellable(request_id, move |cancel| {
         list_entries(&portable, &path, cancel)
@@ -198,11 +213,10 @@ pub(super) fn finish(
     outcome: transfer::Outcome,
     report: &dyn Fn(OperationProgress),
 ) -> Result<(), FsError> {
-    if outcome.cancelled {
-        return Err(FsError::new(ErrorCode::Cancelled, "cancelled"));
-    }
+    let cancelled = outcome.cancelled;
+    let stop = || FsError::new(ErrorCode::Cancelled, "cancelled");
     let Some(first) = outcome.failures.first() else {
-        return Ok(());
+        return if cancelled { Err(stop()) } else { Ok(()) };
     };
     let summary = format!(
         "{} of {} item(s) failed: {}",
@@ -225,6 +239,10 @@ pub(super) fn finish(
         queued_at_ms: None,
         finished_at_ms: None,
     });
+    // A cancelled job keeps its notes (what to check on the device).
+    if cancelled {
+        return Err(stop());
+    }
     Err(FsError::new(ErrorCode::Io, summary))
 }
 

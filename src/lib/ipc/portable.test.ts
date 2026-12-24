@@ -4,7 +4,14 @@ const invoke = vi.hoisted(() => vi.fn());
 vi.mock('@tauri-apps/api/core', () => ({ invoke }));
 vi.mock('./tauri', () => ({ isInTauri: () => true }));
 
-import { portableDevices, portableIds, portableList, portableOpen, withPortable } from './portable';
+import {
+  portableDevices,
+  portableIds,
+  portableList,
+  portableNotice,
+  portableOpen,
+  withPortable,
+} from './portable';
 import { crumbsOf } from '../crumbs';
 import { parentOf, rootOf } from '../format';
 import { actions, isEnabled } from '../actions';
@@ -15,10 +22,21 @@ import { ui } from '../uiState.svelte';
 const ROOT = 'mtp:\\\\d0123';
 const DIR = `${ROOT}\\Internal storage\\DCIM`;
 const PHOTO = `${DIR}\\a.jpg`;
+const ZIP = `${DIR}\\b.zip`;
+let lost = 0;
 
 function answer(command: string): unknown {
   if (command === 'portable_devices') return [{ id: 'd0123', name: 'My phone', path: ROOT }];
-  if (command === 'portable_list') return [{ id: 'o7', name: 'a.jpg', path: PHOTO }];
+  if (command === 'portable_list') {
+    return {
+      entries: [
+        { id: 'o7', name: 'a.jpg', path: PHOTO, isDir: false },
+        { id: 'o8', name: 'b.zip', path: ZIP, isDir: false },
+      ],
+      skipped: lost,
+      truncated: false,
+    };
+  }
   if (command === 'portable_plan_copy_from' || command === 'portable_plan_copy_to') {
     return { totalFiles: 1, totalBytes: 2, conflicts: [] };
   }
@@ -42,6 +60,7 @@ function pane(path: string, devicePane: boolean): PaneApi {
 const enabled = (id: string) => isEnabled(actions.find((a) => a.id === id)!);
 
 beforeEach(() => {
+  lost = 0;
   invoke.mockReset();
   invoke.mockImplementation((command: string) => Promise.resolve(answer(command)));
   dialogs.close();
@@ -76,7 +95,7 @@ describe('device locations', () => {
     await portableList(DIR);
     expect(portableIds([PHOTO])).toEqual(['o7']);
     expect(() => portableIds([`${DIR}\\unknown`])).toThrow();
-    await portableOpen(PHOTO);
+    await portableOpen(PHOTO, 'r1');
     expect(invoke).toHaveBeenCalledWith('portable_open', expect.objectContaining({ id: 'o7' }));
   });
 });
@@ -139,5 +158,57 @@ describe('transfers', () => {
       expect(dialogs.current?.kind, `${kind} to ${target}`).toBe('error');
     }
     expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('open from a device pane (H1)', () => {
+  const open = () => actions.find((a) => a.id === 'file.open')!;
+
+  it('goes through the pane, never open_external, also for an archive', async () => {
+    await portableList(DIR);
+    ui.activePane = 0;
+    for (const path of [PHOTO, ZIP]) {
+      const openCursorEntry = vi.fn();
+      const name = path.slice(DIR.length + 1);
+      const off = registerPane(0, {
+        ...pane(DIR, true),
+        cursorEntry: () => ({ name, path, isDir: false }),
+        openCursorEntry,
+      });
+      expect((open().label as () => string)()).toBe('Open with associated application');
+      open().run!();
+      expect(openCursorEntry, name).toHaveBeenCalledTimes(1);
+      off();
+    }
+    expect(invoke.mock.calls.map((c) => c[0])).not.toContain('open_external');
+  });
+});
+
+describe('incomplete listings and cancelling (H2, L6)', () => {
+  it('keeps a notice until a complete listing', async () => {
+    lost = 2;
+    await portableList(DIR);
+    expect(portableNotice(DIR)).toContain('2 item(s)');
+    lost = 0;
+    await portableList(DIR);
+    expect(portableNotice(DIR)).toBe('');
+  });
+
+  it('cancels planning from the dialog and drops the result', async () => {
+    await portableList(DIR);
+    let finish: (plan: unknown) => void = () => {};
+    invoke.mockImplementation((command: string) =>
+      command === 'portable_plan_copy_from'
+        ? new Promise((resolve) => (finish = resolve))
+        : Promise.resolve(answer(command)),
+    );
+    const flow = dialogs.beginTransferTo('copy', [PHOTO], 'C:\\t');
+    expect(dialogs.current?.kind).toBe('deviceBusy');
+    dialogs.close();
+    finish({ totalFiles: 1, totalBytes: 2, conflicts: [] });
+    await flow;
+    expect(dialogs.current).toBeNull();
+    const plan = invoke.mock.calls.find((c) => c[0] === 'portable_plan_copy_from')!;
+    expect(invoke).toHaveBeenCalledWith('portable_cancel', { requestId: plan[1].requestId });
   });
 });

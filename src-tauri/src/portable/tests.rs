@@ -5,6 +5,7 @@ use super::worker::Worker;
 use super::*;
 use crate::copy_engine::ConflictPolicy;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 fn setup() -> (Mock, String, Portable, String) {
@@ -20,7 +21,7 @@ fn never() -> CancelToken {
 }
 
 fn list(portable: &Portable, path: &str) -> Vec<commands::PortableEntry> {
-    list_entries(portable, path, &never()).unwrap()
+    list_entries(portable, path, &never()).unwrap().entries
 }
 
 fn id_of(portable: &Portable, folder: &str, name: &str) -> String {
@@ -565,7 +566,6 @@ fn folders_copy_to_the_device_and_nothing_is_overwritten() {
         names_in(&s, &sub_id),
         ["b (2).bin", "b.bin", "empty", "empty (2)"].map(str::to_string)
     );
-    assert!(s.deleted.is_empty());
     for policy in ["overwrite", "overwriteOlder", "other"] {
         assert!(device_policy(policy).is_err(), "{policy}");
     }
@@ -581,7 +581,6 @@ fn cancel_and_unplug_leave_no_object_on_the_device() {
         let cancel = never();
         {
             let mut s = mock.lock();
-            s.keeps_partial = true;
             s.faults.after_bytes = 8_000;
             match case {
                 0 => s.faults.cancel = Some(cancel.clone()),
@@ -593,16 +592,275 @@ fn cancel_and_unplug_leave_no_object_on_the_device() {
         assert_eq!(outcome.copied_files, 0, "case {case}");
         let s = mock.lock();
         match case {
-            0 => assert!(outcome.cancelled),
-            1 => assert_eq!(outcome.failures[0].message, DISCONNECTED),
+            0 => {
+                assert!(outcome.cancelled);
+                assert!(outcome.failures.is_empty());
+            }
+            1 => assert!(
+                outcome.failures.iter().any(|f| f.message == DISCONNECTED),
+                "{:?}",
+                outcome.failures
+            ),
             _ => assert_eq!(outcome.failures[0].message, "The device storage is full"),
         }
-        // An unplugged device cannot be cleaned up.
+        // Cancelling the stream drops the object; an unplugged device cannot.
         if case != 1 {
             assert!(names_in(&s, &storage).is_empty(), "case {case}");
-            assert_eq!(s.deleted.len(), 1);
         }
     }
+}
+
+// ── H3: nothing on a device is ever deleted ─────────────────────────────
+
+#[test]
+fn a_leftover_is_named_and_not_deleted() {
+    for cancelled in [false, true] {
+        let (mock, storage, portable, folder) = setup();
+        let source = tempfile::tempdir().unwrap();
+        let file = source.path().join("big.bin");
+        std::fs::write(&file, vec![1u8; 100_000]).unwrap();
+        let cancel = never();
+        {
+            let mut s = mock.lock();
+            s.keeps_partial = true;
+            s.faults.after_bytes = 8_000;
+            if cancelled {
+                s.faults.cancel = Some(cancel.clone());
+            } else {
+                s.faults.fail = Some(PortError::Full);
+            }
+        }
+        let outcome = push(&portable, &[&file], &folder, ConflictPolicy::Ask, &cancel);
+        assert_eq!(outcome.cancelled, cancelled);
+        assert!(
+            outcome
+                .failures
+                .iter()
+                .any(|f| f.message.contains("big.bin")),
+            "{:?}",
+            outcome.failures
+        );
+        assert_eq!(names_in(&mock.lock(), &storage), ["big.bin"]);
+        // The note survives a cancelled job.
+        let notes = std::cell::RefCell::new(Vec::new());
+        let end = commands::finish(outcome, &|p| notes.borrow_mut().extend(p.failures));
+        assert_eq!(end.unwrap_err().code == ErrorCode::Cancelled, cancelled);
+        assert!(!notes.borrow().is_empty());
+    }
+}
+
+/// The file a user already had, which the listing before the copy could not read.
+#[test]
+fn a_file_that_was_already_there_survives_a_failed_copy() {
+    let (mock, storage, portable, folder) = setup();
+    let old = mock.lock().add(&storage, "photo.jpg", Some(b"old"));
+    mock.lock().unreadable.push(old.clone());
+    let source = tempfile::tempdir().unwrap();
+    let file = source.path().join("photo.jpg");
+    std::fs::write(&file, b"new content").unwrap();
+    let outcome = push(&portable, &[&file], &folder, ConflictPolicy::Ask, &never());
+    assert_eq!(outcome.copied_files, 0);
+    assert_eq!(outcome.failures.len(), 1);
+    assert_eq!(
+        mock.lock().find(&storage, "photo.jpg").unwrap().data,
+        b"old"
+    );
+    assert!(!include_str!("mod.rs").contains("fn delete"));
+    assert!(!include_str!("wpd.rs").contains(".Delete("));
+}
+
+// ── H2: incomplete listings ─────────────────────────────────────────────
+
+#[test]
+fn an_incomplete_listing_is_never_a_complete_copy_or_a_target() {
+    for case in 0..2 {
+        let (mock, storage, portable, folder) = setup();
+        let album = mock.lock().add(&storage, "album", None);
+        mock.lock().add(&album, "a.txt", Some(b"a"));
+        let b = mock.lock().add(&album, "b.txt", Some(b"b"));
+        match case {
+            0 => mock.lock().unreadable.push(b),
+            _ => mock.lock().cut_at = Some(1),
+        }
+        let inside = location::join(&folder, "album");
+        let listing = list_entries(&portable, &inside, &never()).unwrap();
+        assert_eq!(listing.entries.len(), 1);
+        assert_eq!(
+            (listing.skipped, listing.truncated),
+            [(1, false), (0, true)][case]
+        );
+
+        let target = tempfile::tempdir().unwrap();
+        // The folder as a whole, and a row chosen inside it.
+        for ids in [
+            vec![id_of(&portable, &folder, "album")],
+            vec![id_of(&portable, &inside, "a.txt")],
+        ] {
+            let outcome = pull(
+                &portable,
+                &ids,
+                target.path(),
+                ConflictPolicy::Skip,
+                &never(),
+            );
+            assert_eq!(outcome.failures.len(), 1, "case {case}");
+            assert!(commands::finish(outcome, &|_| {}).is_err());
+        }
+
+        let source = tempfile::tempdir().unwrap();
+        let file = source.path().join("c.txt");
+        std::fs::write(&file, b"c").unwrap();
+        let outcome = push(&portable, &[&file], &inside, ConflictPolicy::Ask, &never());
+        assert_eq!(outcome.copied_files, 0, "case {case}");
+        assert!(outcome.failures[0].message.contains("Nothing was written"));
+        assert!(mock.lock().find(&album, "c.txt").is_none());
+    }
+}
+
+#[test]
+fn a_busy_device_is_asked_again() {
+    let (mock, _, portable, folder) = setup();
+    list(&portable, &folder);
+    mock.lock().busy = 2;
+    assert!(list_entries(&portable, &folder, &never()).is_ok());
+    mock.lock().busy = 100;
+    assert!(list_entries(&portable, &folder, &never()).is_err());
+}
+
+// ── M1, M2: what is a disconnect, what is a cancel ──────────────────────
+
+#[test]
+fn hresults_are_read_narrowly() {
+    let read = |code: u32| map_hresult(0x8007_0000 | code);
+    for code in [1167, 433, 1617] {
+        assert_eq!(read(code), PortError::Disconnected, "{code}");
+    }
+    for code in [21, 31] {
+        assert!(matches!(read(code), PortError::Unavailable(_)), "{code}");
+    }
+    for code in [995, 1223] {
+        assert!(matches!(read(code), PortError::Aborted(_)), "{code}");
+    }
+}
+
+#[test]
+fn one_failing_object_fails_alone_while_the_device_stays() {
+    for code in [21, 31, 995, 1223] {
+        let (mock, storage, portable, folder) = setup();
+        mock.lock().add(&storage, "a.txt", Some(b"a"));
+        mock.lock().add(&storage, "b.txt", Some(b"b"));
+        mock.lock().broken.push(("a.txt".to_string(), code));
+        let ids = [
+            id_of(&portable, &folder, "a.txt"),
+            id_of(&portable, &folder, "b.txt"),
+        ];
+        let target = tempfile::tempdir().unwrap();
+        let outcome = pull(
+            &portable,
+            &ids,
+            target.path(),
+            ConflictPolicy::Ask,
+            &never(),
+        );
+        assert!(!outcome.cancelled, "{code}");
+        assert_eq!(outcome.failures.len(), 1, "{code}");
+        assert_ne!(outcome.failures[0].message, DISCONNECTED);
+        assert_eq!(files(target.path()), [("b.txt".to_string(), b"b".to_vec())]);
+
+        // The same towards the device.
+        let source = tempfile::tempdir().unwrap();
+        std::fs::write(source.path().join("c.txt"), b"c").unwrap();
+        std::fs::write(source.path().join("d.txt"), b"d").unwrap();
+        mock.lock().broken.push(("c.txt".to_string(), code));
+        let (c, d) = (source.path().join("c.txt"), source.path().join("d.txt"));
+        let outcome = push(&portable, &[&c, &d], &folder, ConflictPolicy::Ask, &never());
+        assert!(!outcome.cancelled, "{code}");
+        assert_eq!(
+            (outcome.copied_files, outcome.failures.len()),
+            (1, 1),
+            "{code}"
+        );
+
+        // Gone from the device list: now it is a disconnect.
+        mock.lock().plugged = false;
+        assert_eq!(
+            portable.explain(&list_token(&folder), map_hresult(0x8007_0000 | code)),
+            PortError::Disconnected
+        );
+    }
+}
+
+fn list_token(folder: &str) -> String {
+    location::parse(folder).unwrap().device
+}
+
+// ── M4: object ids do not survive a reconnect ───────────────────────────
+
+#[test]
+fn reused_object_ids_are_never_used() {
+    for removal_event in [false, true] {
+        let (mock, storage, portable, folder) = setup();
+        mock.lock().add(&storage, "keep.txt", Some(b"keep"));
+        mock.lock().add(&storage, "other.txt", Some(b"other"));
+        let ids = [id_of(&portable, &folder, "keep.txt")];
+        mock.lock().reuse_ids();
+        if removal_event {
+            portable.forget(Some(&PHONE.to_uppercase()));
+        } else {
+            mock.lock().generation += 1;
+        }
+        assert!(portable.node(&ids[0]).is_none(), "event {removal_event}");
+        let target = tempfile::tempdir().unwrap();
+        let outcome = pull(
+            &portable,
+            &ids,
+            target.path(),
+            ConflictPolicy::Ask,
+            &never(),
+        );
+        assert_eq!(outcome.failures.len(), 1);
+        assert!(files(target.path()).is_empty());
+        // Listing again gives the right object under a new id.
+        let fresh = [id_of(&portable, &folder, "keep.txt")];
+        assert_ne!(fresh, ids);
+        pull(
+            &portable,
+            &fresh,
+            target.path(),
+            ConflictPolicy::Ask,
+            &never(),
+        );
+        assert_eq!(files(target.path())[0].1, b"keep");
+    }
+}
+
+#[test]
+fn a_reset_during_a_copy_stops_it() {
+    let (mock, storage, portable, folder) = setup();
+    let source = tempfile::tempdir().unwrap();
+    std::fs::write(source.path().join("a.txt"), b"a").unwrap();
+    let target = location::parse(&folder).unwrap();
+    let resolved = transfer::device_target(&portable, &folder, &never()).unwrap();
+    mock.lock().generation += 1;
+    assert_eq!(
+        portable.check(&target.device, resolved.generation),
+        Err(PortError::Reset)
+    );
+    assert!(names_in(&mock.lock(), &storage).is_empty());
+}
+
+#[test]
+fn a_path_that_is_too_long_is_refused_before_the_download() {
+    let (mock, storage, portable, folder) = setup();
+    let name = format!("{}.bin", "n".repeat(190));
+    mock.lock().add(&storage, &name, Some(b"data"));
+    let base = tempfile::tempdir().unwrap();
+    let deep = base.path().join("d".repeat(60));
+    std::fs::create_dir(&deep).unwrap();
+    let ids = [id_of(&portable, &folder, &name)];
+    let outcome = pull(&portable, &ids, &deep, ConflictPolicy::Ask, &never());
+    assert!(outcome.failures[0].message.contains("too long"));
+    assert_eq!(mock.lock().moved, 0);
 }
 
 #[test]
@@ -723,9 +981,66 @@ fn every_other_command_refuses_a_device_location() {
 
 // ── Worker thread ───────────────────────────────────────────────────────
 
+fn worker(abandoned: &Arc<AtomicUsize>) -> Worker<u32> {
+    Worker::spawn("test-device", abandoned.clone(), || 0).unwrap()
+}
+
+#[test]
+fn waiting_behind_a_healthy_job_is_not_a_timeout() {
+    let abandoned = Arc::new(AtomicUsize::new(0));
+    let device = Arc::new(worker(&abandoned));
+    let running = device.clone();
+    let long = std::thread::spawn(move || {
+        running.call(Duration::from_millis(400), &never(), |_, beat| {
+            for _ in 0..12 {
+                std::thread::sleep(Duration::from_millis(100));
+                beat.tick();
+            }
+            Ok(())
+        })
+    });
+    std::thread::sleep(Duration::from_millis(50));
+    // Queued for over a second behind it, with a far shorter idle limit of its own.
+    let queued = device.call(Duration::from_millis(200), &never(), |_, _| Ok(()));
+    assert_eq!(queued, Ok(()));
+    assert_eq!(long.join().unwrap(), Ok(()));
+    assert!(!device.is_dead());
+}
+
+#[test]
+fn a_step_may_be_allowed_a_longer_silence() {
+    let abandoned = Arc::new(AtomicUsize::new(0));
+    let slow = worker(&abandoned).call(Duration::from_millis(200), &never(), |_, beat| {
+        beat.allow(Duration::from_secs(5));
+        std::thread::sleep(Duration::from_millis(600));
+        beat.tick();
+        Ok(())
+    });
+    assert_eq!(slow, Ok(()));
+}
+
+#[test]
+fn an_abandoned_thread_is_counted_until_it_ends() {
+    let abandoned = Arc::new(AtomicUsize::new(0));
+    let device = worker(&abandoned);
+    let out = device.call(Duration::from_millis(100), &never(), |_, _| {
+        std::thread::sleep(Duration::from_millis(600));
+        Ok(())
+    });
+    assert_eq!(out, Err(PortError::Timeout));
+    assert_eq!(abandoned.load(Ordering::SeqCst), 1);
+    drop(device);
+    let started = Instant::now();
+    while abandoned.load(Ordering::SeqCst) != 0 {
+        assert!(started.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
 #[test]
 fn a_hung_call_times_out_and_cancel_returns_at_once() {
-    let worker: Worker<u32> = Worker::spawn("test-device", || 0).unwrap();
+    let abandoned = Arc::new(AtomicUsize::new(0));
+    let worker = worker(&abandoned);
     let ok = worker.call(Duration::from_secs(5), &never(), |n, _| {
         *n += 1;
         Ok(*n)
@@ -753,9 +1068,10 @@ fn a_hung_call_times_out_and_cancel_returns_at_once() {
     };
     let started = Instant::now();
     assert_eq!(
-        worker.call(Duration::from_secs(60), &cancel, hang),
+        worker.call(Duration::from_secs(2), &cancel, hang),
         Err(PortError::Cancelled)
     );
+    // Queued behind the stuck job, which may be silent for its own limit and no longer.
     assert_eq!(
         worker.call(Duration::from_millis(200), &never(), |_, _| Ok(())),
         Err(PortError::Timeout)

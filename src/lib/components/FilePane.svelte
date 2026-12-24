@@ -70,7 +70,13 @@
   } from '../stores/archiveFetcher';
   import { isMultipartError } from '../ipc/archiveErrors';
   import { duWorkspace } from '../diskUsage/duWorkspace.svelte';
-  import { isPortablePath, onPortableChanged, portableOpen, withPortable } from '../ipc/portable';
+  import {
+    isPortablePath,
+    onPortableChanged,
+    portableNotice,
+    portableOpen,
+    withPortable,
+  } from '../ipc/portable';
 
   let { paneId }: { paneId: PaneId } = $props();
 
@@ -132,6 +138,8 @@
   const recentActive = $derived(branch.isRecent(paneId));
   // FER-605: listing a portable device (the Recent view shows disk files).
   const inDevice = $derived(!recentActive && isPortablePath(store.path));
+  // The listing says when entries are missing; read again after every new listing.
+  const deviceNotice = $derived((store.rows, inDevice ? portableNotice(store.path) : ''));
   // FER-599: the Recent view sorts by last use (newest first) with files and folders mixed; its
   // sort is local and dropped on leaving, so the tab's own sort is never changed or persisted.
   let recentSort = $state(RECENT_DEFAULT_SORT);
@@ -605,8 +613,9 @@
     try {
       // FER-605: a device file is copied to the temp folder first; no receipt (temp file).
       if (isPortablePath(path)) {
-        toast.show('Copying from the device…', 4000);
-        await portableOpen(path);
+        await dialogs.runDeviceTask('Copying from the device…', (requestId) =>
+          portableOpen(path, requestId),
+        );
         return;
       }
       // FER-575: a file inside an archive is not a disk path. The backend extracts that member
@@ -981,6 +990,9 @@
         if (!leaveRecent(paneId)) void store.goUp();
       }}
     />
+    {#if deviceNotice}
+      <div class="deviceNotice" role="status">{deviceNotice}</div>
+    {/if}
     {#if inDevice && store.error}
       <button type="button" class="branchCancel" onclick={() => navigate(store.homePath)}>
         Go to home folder
@@ -1024,6 +1036,12 @@
 </section>
 
 <style>
+  .deviceNotice {
+    padding: 3px 10px;
+    font-size: calc(11.5px + var(--uiStep, 0px));
+    color: var(--text2);
+    background: var(--hover);
+  }
   .pane {
     position: relative;
     min-width: 0;

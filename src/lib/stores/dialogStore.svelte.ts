@@ -6,7 +6,13 @@ import { activePane, inactivePane, refreshPanesMatching } from './panesRegistry.
 import { toast } from './toastStore.svelte';
 import { baseName, jobs as jobStore, type Job, type JobKind } from './jobsStore.svelte';
 import { planCopy } from '../ipc/mutations';
-import { isPortablePath, portablePlanCopyFrom, portablePlanCopyTo } from '../ipc/portable';
+import {
+  isPortablePath,
+  newPortableRequest,
+  portableCancel,
+  portablePlanCopyFrom,
+  portablePlanCopyTo,
+} from '../ipc/portable';
 import {
   archiveExtract,
   archiveExtractPreflight,
@@ -172,6 +178,8 @@ export type Dialog =
       /** FER-605: a copy from or to a portable device (copy only, never a move). */
       portable?: 'toDisk' | 'toDevice';
     }
+  /** FER-605: the device is being read (planning a copy, fetching a file to open). */
+  | { kind: 'deviceBusy'; title: string; requestId: string }
   /** F2-14: Select/Unselect Group with a live match-count preview. */
   | { kind: 'selectGroup'; unselect: boolean; parent: string }
   /** F2-14: persist the current selection to a versioned file / load one. */
@@ -408,9 +416,39 @@ class DialogStore {
     if (d.kind === 'fastScanOffer') d.choose(null, false);
     // FER-73: a dismissed password prompt settles its caller and lets it drop the password.
     if (d.kind === 'password') d.cancel?.();
+    // FER-605: closing it is how the user stops the device work.
+    if (d.kind === 'deviceBusy') {
+      this.cancelledDeviceTasks.add(d.requestId);
+      portableCancel(d.requestId);
+    }
 
     settleDelete(d);
     this._current = this.queue.shift() ?? null;
+  }
+
+  private cancelledDeviceTasks = new Set<string>();
+
+  /** FER-605: runs a cancellable device read behind a dialog with a Cancel button. Undefined
+   *  when the user cancelled; the result (or failure) is then dropped. */
+  async runDeviceTask<T>(
+    title: string,
+    run: (requestId: string) => Promise<T>,
+  ): Promise<{ value: T } | undefined> {
+    const requestId = newPortableRequest();
+    this.open({ kind: 'deviceBusy', title, requestId });
+    const finish = () => {
+      const mine = (d: Dialog | null) => d?.kind === 'deviceBusy' && d.requestId === requestId;
+      this.queue = this.queue.filter((d) => !mine(d));
+      if (mine(this._current)) this.dismiss();
+      return !this.cancelledDeviceTasks.delete(requestId);
+    };
+    try {
+      const value = await run(requestId);
+      return finish() ? { value } : undefined;
+    } catch (e) {
+      if (!finish()) return undefined;
+      throw e;
+    }
   }
 
   /** Close without any cancel/settle hooks: a flow moving on to its next step. */
@@ -794,7 +832,11 @@ class DialogStore {
       refuse('Copying between an archive and a portable device is not supported.');
     } else {
       try {
-        const plan = await (toDevice ? portablePlanCopyTo : portablePlanCopyFrom)(paths, target);
+        const planned = await this.runDeviceTask('Reading the device…', (requestId) =>
+          (toDevice ? portablePlanCopyTo : portablePlanCopyFrom)(paths, target, requestId),
+        );
+        if (!planned) return;
+        const plan = planned.value;
         this.open({
           kind: 'copy',
           paths,

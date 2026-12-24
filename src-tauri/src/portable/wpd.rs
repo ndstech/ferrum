@@ -7,28 +7,30 @@
 
 use super::worker::{Beat, Worker};
 use super::{
-    MAX_DEVICES, MAX_ID_UNITS, MAX_ITEMS, PortError, PortableBackend, ROOT_OBJECT, RawDevice,
-    RawObject, ReadStream, WriteStream,
+    Listing, MAX_DEVICES, MAX_ID_UNITS, MAX_ITEMS, PortError, PortableBackend, ROOT_OBJECT,
+    RawDevice, RawObject, ReadStream, WriteStream, retry_busy,
 };
 use crate::ops::CancelToken;
 use std::collections::HashMap;
 use std::ffi::c_void;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use windows::Win32::Devices::PortableDevices::*;
-use windows::Win32::Foundation::{PROPERTYKEY, S_OK};
-use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
+use windows::Win32::Foundation::{GENERIC_READ, PROPERTYKEY, S_OK};
 use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemAlloc,
-    CoTaskMemFree, CoUninitialize, IStream, STGC_DEFAULT, STGM_READ,
+    CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoTaskMemFree,
+    CoUninitialize, IStream, STGC_DEFAULT, STGM_READ,
 };
-use windows::Win32::System::Variant::{VT_DATE, VT_LPWSTR};
+use windows::Win32::System::Variant::VT_DATE;
 use windows::core::{GUID, HRESULT, Interface, PCWSTR, PWSTR};
 
 /// Longest silence of a device before a call is given up.
 const IDLE: Duration = Duration::from_secs(30);
 /// A commit may make the device write out everything it buffered.
 const COMMIT_IDLE: Duration = Duration::from_secs(120);
+/// Silence allowed until the first page of a folder: a large camera folder takes a while.
+const FIRST_PAGE_IDLE: Duration = Duration::from_secs(150);
 /// Worker threads that may be left blocked in a driver before new ones are refused.
 const MAX_ABANDONED: usize = 8;
 /// Longest name read from the driver, in UTF-16 units.
@@ -40,35 +42,8 @@ const MAX_CHUNK: u32 = 4 * 1024 * 1024;
 /// OLE automation dates count days from 1899-12-30.
 const OLE_UNIX_DAYS: f64 = 25_569.0;
 
-fn win32(code: u32) -> u32 {
-    0x8007_0000 | code
-}
-
 fn map_hresult(hr: HRESULT) -> PortError {
-    let code = hr.0 as u32;
-    let is = |list: &[u32]| list.iter().any(|c| code == win32(*c));
-    // NOT_READY, GEN_FAILURE, DEVICE_NOT_CONNECTED, NO_SUCH_DEVICE, DEVICE_REMOVED.
-    if is(&[21, 31, 1167, 433, 1617]) {
-        PortError::Disconnected
-    } else if is(&[121, 1460]) {
-        PortError::Timeout
-    } else if is(&[995, 1223]) {
-        PortError::Cancelled
-    } else if is(&[2, 3, 1168]) {
-        PortError::NotFound
-    } else if is(&[170]) {
-        PortError::Busy
-    } else if is(&[5]) {
-        PortError::AccessDenied
-    // DISK_FULL, or STG_E_MEDIUMFULL.
-    } else if is(&[39, 112]) || code == 0x8003_0070 {
-        PortError::Full
-    // E_NOTIMPL, ERROR_NOT_SUPPORTED.
-    } else if code == 0x8000_4001 || is(&[50]) {
-        PortError::Unsupported
-    } else {
-        PortError::Other(format!("Device error 0x{code:08X}"))
-    }
+    super::map_hresult(hr.0 as u32)
 }
 
 fn map_err(e: windows::core::Error) -> PortError {
@@ -212,6 +187,10 @@ struct DeviceState {
     streams: HashMap<u64, IStream>,
     next: u64,
     open: Option<Open>,
+    /// The device refused write access; it is open for reading only.
+    read_only: bool,
+    /// Shared with the backend: grows when the connection is dropped.
+    resets: Arc<AtomicUsize>,
     _com: ComGuard,
 }
 
@@ -220,42 +199,66 @@ fn values() -> Result<IPortableDeviceValues, PortError> {
 }
 
 impl DeviceState {
+    fn connect(&self, access: Option<u32>) -> Result<Open, PortError> {
+        let client = values()?;
+        let device: IPortableDevice = create(&PortableDeviceFTM)?;
+        let pnp = wide(&self.pnp);
+        // SAFETY: NUL-terminated strings and keys that outlive the calls.
+        unsafe {
+            client
+                .SetStringValue(&WPD_CLIENT_NAME, windows::core::w!("Ferrum"))
+                .map_err(map_err)?;
+            client
+                .SetUnsignedIntegerValue(
+                    &WPD_CLIENT_SECURITY_QUALITY_OF_SERVICE,
+                    SECURITY_IMPERSONATION,
+                )
+                .map_err(map_err)?;
+            if let Some(access) = access {
+                client
+                    .SetUnsignedIntegerValue(&WPD_CLIENT_DESIRED_ACCESS, access)
+                    .map_err(map_err)?;
+            }
+            device
+                .Open(PCWSTR(pnp.as_ptr()), &client)
+                .map_err(map_err)?;
+            let content = device.Content().map_err(map_err)?;
+            let properties = content.Properties().map_err(map_err)?;
+            Ok(Open {
+                content,
+                properties,
+                device,
+            })
+        }
+    }
+
     fn open(&mut self) -> Result<&Open, PortError> {
         if self.open.is_none() {
-            let client = values()?;
-            let device: IPortableDevice = create(&PortableDeviceFTM)?;
-            let pnp = wide(&self.pnp);
-            // SAFETY: NUL-terminated strings and keys that outlive the calls.
-            unsafe {
-                client
-                    .SetStringValue(&WPD_CLIENT_NAME, windows::core::w!("Ferrum"))
-                    .map_err(map_err)?;
-                client
-                    .SetUnsignedIntegerValue(
-                        &WPD_CLIENT_SECURITY_QUALITY_OF_SERVICE,
-                        SECURITY_IMPERSONATION,
-                    )
-                    .map_err(map_err)?;
-                device
-                    .Open(PCWSTR(pnp.as_ptr()), &client)
-                    .map_err(map_err)?;
-                let content = device.Content().map_err(map_err)?;
-                let properties = content.Properties().map_err(map_err)?;
-                self.open = Some(Open {
-                    content,
-                    properties,
-                    device,
-                });
-            }
+            let (open, read_only) = match self.connect(None) {
+                Err(PortError::AccessDenied) => (self.connect(Some(GENERIC_READ.0))?, true),
+                other => (other?, false),
+            };
+            self.open = Some(open);
+            self.read_only = read_only;
         }
         self.open.as_ref().ok_or(PortError::Disconnected)
+    }
+
+    fn writable(&mut self) -> Result<&Open, PortError> {
+        self.open()?;
+        if self.read_only {
+            return Err(PortError::ReadOnly);
+        }
+        self.open()
     }
 
     /// Drop the connection after a disconnect, so that a later call opens it again.
     fn check<T>(&mut self, result: Result<T, PortError>) -> Result<T, PortError> {
         if matches!(result, Err(PortError::Disconnected)) {
             self.streams.clear();
-            self.open = None;
+            if self.open.take().is_some() {
+                self.resets.fetch_add(1, Ordering::SeqCst);
+            }
         }
         result
     }
@@ -350,7 +353,7 @@ fn list(
     parent: &str,
     cancel: &CancelToken,
     beat: &Beat,
-) -> Result<Vec<RawObject>, PortError> {
+) -> Result<Listing, PortError> {
     let wanted = keys(&[
         WPD_OBJECT_NAME,
         WPD_OBJECT_ORIGINAL_FILE_NAME,
@@ -361,47 +364,62 @@ fn list(
     ])?;
     let open = state.open()?;
     let parent_id = wide(parent);
-    // SAFETY: NUL-terminated id that outlives the call; no filter.
-    let found = unsafe {
-        open.content.EnumObjects(
-            0,
-            PCWSTR(parent_id.as_ptr()),
-            None::<&IPortableDeviceValues>,
-        )
-    }
-    .map_err(map_err)?;
-    let mut out = Vec::new();
+    beat.allow(FIRST_PAGE_IDLE);
+    let found = retry_busy(cancel, || {
+        // SAFETY: NUL-terminated id that outlives the call; no filter.
+        unsafe {
+            open.content.EnumObjects(
+                0,
+                PCWSTR(parent_id.as_ptr()),
+                None::<&IPortableDeviceValues>,
+            )
+        }
+        .map_err(map_err)
+    })?;
+    let mut out = Listing::default();
     // One page at a time, so a listing can be cancelled and shows progress.
     loop {
         if cancel.is_cancelled() {
             return Err(PortError::Cancelled);
         }
-        let mut page = [PWSTR::null(); 32];
-        let mut fetched = 0u32;
-        // SAFETY: the array and the counter are valid; the enumerator fills at most its length.
-        let hr = unsafe { found.Next(&mut page, &mut fetched) };
+        let (hr, ids) = retry_busy(cancel, || {
+            let mut page = [PWSTR::null(); 32];
+            let mut fetched = 0u32;
+            // SAFETY: the array and the counter are valid; at most its length is filled.
+            let hr = unsafe { found.Next(&mut page, &mut fetched) };
+            let mut ids: Vec<String> = page.into_iter().map(take_string).collect();
+            ids.truncate(fetched as usize);
+            if hr.is_err() {
+                return Err(map_hresult(hr));
+            }
+            Ok((hr, ids))
+        })?;
         beat.tick();
-        let ids: Vec<String> = page.into_iter().map(take_string).collect();
-        if hr.is_err() {
-            return Err(map_hresult(hr));
-        }
-        for id in ids.into_iter().take(fetched as usize) {
+        let fetched = ids.len();
+        for id in ids {
             if cancel.is_cancelled() {
                 return Err(PortError::Cancelled);
             }
-            if id.is_empty() || id.len() > MAX_ID_UNITS || out.len() >= MAX_ITEMS {
+            if out.objects.len() >= MAX_ITEMS {
+                out.truncated = true;
+                break;
+            }
+            if id.is_empty() || id.len() > MAX_ID_UNITS {
+                out.skipped += 1;
                 continue;
             }
-            match describe(open, &wanted, id, parent == ROOT_OBJECT) {
-                Ok(Some(object)) => out.push(object),
+            match retry_busy(cancel, || {
+                describe(open, &wanted, id.clone(), parent == ROOT_OBJECT)
+            }) {
+                Ok(Some(object)) => out.objects.push(object),
                 Ok(None) => {}
                 Err(PortError::Disconnected) => return Err(PortError::Disconnected),
-                // One unreadable object does not hide the rest.
-                Err(_) => {}
+                // One unreadable object does not hide the rest, but it is counted.
+                Err(_) => out.skipped += 1,
             }
             beat.tick();
         }
-        if hr != S_OK || fetched == 0 || out.len() >= MAX_ITEMS {
+        if hr != S_OK || fetched == 0 || out.truncated {
             break;
         }
     }
@@ -449,24 +467,6 @@ fn cancel_stream(stream: &IStream) {
     }
 }
 
-/// A `VT_LPWSTR` variant; its buffer is freed by the variant's drop (`PropVariantClear`).
-fn string_variant(text: &str) -> Result<PROPVARIANT, PortError> {
-    let units = wide(text);
-    // SAFETY: the buffer is allocated with room for `units` and then owned by the variant.
-    unsafe {
-        let buffer = CoTaskMemAlloc(units.len() * 2) as *mut u16;
-        if buffer.is_null() {
-            return Err(PortError::Other("Out of memory".to_string()));
-        }
-        std::ptr::copy_nonoverlapping(units.as_ptr(), buffer, units.len());
-        let mut value = PROPVARIANT::default();
-        let inner = &mut *value.Anonymous.Anonymous;
-        inner.vt = VT_LPWSTR;
-        inner.Anonymous.pwszVal = PWSTR(buffer);
-        Ok(value)
-    }
-}
-
 // ── Backend ─────────────────────────────────────────────────────────────
 
 type Device = Arc<Worker<DeviceState>>;
@@ -475,18 +475,29 @@ type Device = Arc<Worker<DeviceState>>;
 pub struct WpdBackend {
     manager: Mutex<Option<Arc<Worker<ManagerState>>>>,
     devices: Mutex<HashMap<String, Device>>,
-    abandoned: Mutex<usize>,
+    abandoned: Arc<AtomicUsize>,
+    /// PnP id (lower case) -> times its connection was dropped.
+    resets: Mutex<HashMap<String, Arc<AtomicUsize>>>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 impl WpdBackend {
-    /// A new worker replaces a dead one, a bounded number of times.
+    /// A new worker replaces a dead one while few stuck threads are around.
     fn may_replace(&self) -> Result<(), PortError> {
-        let mut abandoned = self.abandoned.lock().unwrap_or_else(|p| p.into_inner());
-        if *abandoned >= MAX_ABANDONED {
+        if self.abandoned.load(Ordering::SeqCst) >= MAX_ABANDONED {
             return Err(PortError::Timeout);
         }
-        *abandoned += 1;
         Ok(())
+    }
+
+    fn resets(&self, pnp: &str) -> Arc<AtomicUsize> {
+        lock(&self.resets)
+            .entry(pnp.to_lowercase())
+            .or_default()
+            .clone()
     }
 
     fn manager(&self) -> Result<Arc<Worker<ManagerState>>, PortError> {
@@ -497,7 +508,8 @@ impl WpdBackend {
             }
             self.may_replace()?;
         }
-        let worker = Arc::new(Worker::spawn("ferrum-portable", || {
+        let count = self.abandoned.clone();
+        let worker = Arc::new(Worker::spawn("ferrum-portable", count, || {
             let com = ComGuard::new();
             ManagerState {
                 manager: None,
@@ -515,15 +527,20 @@ impl WpdBackend {
                 return Ok(worker.clone());
             }
             self.may_replace()?;
+            self.resets(pnp).fetch_add(1, Ordering::SeqCst);
         }
         let id = pnp.to_string();
-        let worker = Arc::new(Worker::spawn("ferrum-portable-device", move || {
+        let resets = self.resets(pnp);
+        let count = self.abandoned.clone();
+        let worker = Arc::new(Worker::spawn("ferrum-portable-device", count, move || {
             let com = ComGuard::new();
             DeviceState {
                 pnp: id,
                 streams: HashMap::new(),
                 next: 0,
                 open: None,
+                read_only: false,
+                resets,
                 _com: com,
             }
         })?);
@@ -538,19 +555,18 @@ impl PortableBackend for WpdBackend {
             .manager()?
             .call(IDLE, &CancelToken::default(), enumerate)?;
         // Workers of unplugged devices end (their interfaces are released on their thread).
-        self.devices
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .retain(|id, _| found.iter().any(|d| &d.id == id));
+        let gone: Vec<String> = lock(&self.devices)
+            .keys()
+            .filter(|id| !found.iter().any(|d| &d.id == *id))
+            .cloned()
+            .collect();
+        for id in gone {
+            self.forget(&id);
+        }
         Ok(found)
     }
 
-    fn list(
-        &self,
-        device: &str,
-        parent: &str,
-        cancel: &CancelToken,
-    ) -> Result<Vec<RawObject>, PortError> {
+    fn list(&self, device: &str, parent: &str, cancel: &CancelToken) -> Result<Listing, PortError> {
         let parent = parent.to_string();
         let token = cancel.clone();
         self.device(device)?.call(IDLE, cancel, move |state, beat| {
@@ -575,7 +591,7 @@ impl PortableBackend for WpdBackend {
                 let mut optimal = 0u32;
                 let mut stream: Option<IStream> = None;
                 // SAFETY: NUL-terminated id, valid out parameters.
-                unsafe {
+                retry_busy(&token, || unsafe {
                     let resources = open.content.Transfer().map_err(map_err)?;
                     resources
                         .GetStream(
@@ -585,8 +601,8 @@ impl PortableBackend for WpdBackend {
                             &mut optimal,
                             &mut stream,
                         )
-                        .map_err(map_err)?;
-                }
+                        .map_err(map_err)
+                })?;
                 let stream = stream.ok_or(PortError::Unsupported)?;
                 if token.is_cancelled() {
                     return Err(PortError::Cancelled);
@@ -619,7 +635,7 @@ impl PortableBackend for WpdBackend {
                 // SAFETY: the key outlives the call.
                 unsafe { values.SetUnsignedLargeIntegerValue(&WPD_OBJECT_SIZE, size) }
                     .map_err(map_err)?;
-                let open = state.open()?;
+                let open = state.writable()?;
                 let mut stream: Option<IStream> = None;
                 let mut optimal = 0u32;
                 let mut cookie = PWSTR::null();
@@ -663,7 +679,12 @@ impl PortableBackend for WpdBackend {
         self.device(device)?.call(IDLE, cancel, move |state, _| {
             let result = (|| {
                 let values = new_object(&parent, &name, &WPD_CONTENT_TYPE_FOLDER)?;
-                let open = state.open()?;
+                // SAFETY: a key and a GUID that outlive the call.
+                unsafe {
+                    values.SetGuidValue(&WPD_OBJECT_FORMAT, &WPD_OBJECT_FORMAT_PROPERTIES_ONLY)
+                }
+                .map_err(map_err)?;
+                let open = state.writable()?;
                 let mut id = PWSTR::null();
                 // SAFETY: valid out parameter; the string is freed by `take_string`.
                 let created = unsafe {
@@ -681,26 +702,14 @@ impl PortableBackend for WpdBackend {
         })
     }
 
-    fn delete_created(&self, device: &str, object: &str) -> Result<(), PortError> {
-        let object = object.to_string();
-        self.device(device)?
-            .call(IDLE, &CancelToken::default(), move |state, _| {
-                let result = (|| {
-                    let ids: IPortableDevicePropVariantCollection =
-                        create(&PortableDevicePropVariantCollection)?;
-                    let value = string_variant(&object)?;
-                    let open = state.open()?;
-                    // SAFETY: the collection copies the value; no result collection is asked
-                    // for; PORTABLE_DEVICE_DELETE_NO_RECURSION (0) never removes a tree.
-                    unsafe {
-                        ids.Add(&value).map_err(map_err)?;
-                        open.content
-                            .Delete(0, &ids, std::ptr::null_mut())
-                            .map_err(map_err)
-                    }
-                })();
-                state.check(result)
-            })
+    fn generation(&self, device: &str) -> u64 {
+        self.resets(device).load(Ordering::SeqCst) as u64
+    }
+
+    fn forget(&self, device: &str) {
+        self.resets(device).fetch_add(1, Ordering::SeqCst);
+        let mut devices = lock(&self.devices);
+        devices.retain(|id, _| !id.eq_ignore_ascii_case(device));
     }
 }
 
