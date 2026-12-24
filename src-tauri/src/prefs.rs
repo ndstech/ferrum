@@ -735,6 +735,7 @@ mod tests {
             disk_usage_fast_offer: false,
             disk_usage_cache_warn_hours: 72,
             address_own_row: true,
+            hover_preview: true,
             indexer_folder_sizes: true,
             sync_journal_skip: true,
             include_windows_recent: true,
@@ -889,6 +890,7 @@ mod tests {
                 disk_usage_fast_offer: true,
                 disk_usage_cache_warn_hours: 0, // invalid -> default 24
                 address_own_row: false,
+                hover_preview: false,
                 indexer_folder_sizes: false,
                 sync_journal_skip: false,
                 include_windows_recent: true,
