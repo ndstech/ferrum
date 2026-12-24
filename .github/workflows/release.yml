@@ -43,8 +43,33 @@ jobs:
       - name: Build frontend
         run: npm run build
 
+      # FER-609: with a public key in tauri.conf.json the release also carries the signed updater
+      # files; the two secrets exist only in this step. Without a key it builds as before.
       - name: Build Tauri NSIS bundle
-        run: npx tauri build --bundles nsis
+        id: bundle
+        shell: pwsh
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ([string]::IsNullOrWhiteSpace($conf.plugins.updater.pubkey)) {
+            Write-Host 'No updater public key in tauri.conf.json: building without updater files.'
+            Remove-Item Env:TAURI_SIGNING_PRIVATE_KEY, Env:TAURI_SIGNING_PRIVATE_KEY_PASSWORD -ErrorAction SilentlyContinue
+            npx tauri build --bundles nsis
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            'updater=false' >> $env:GITHUB_OUTPUT
+          } else {
+            $missing = @('TAURI_SIGNING_PRIVATE_KEY', 'TAURI_SIGNING_PRIVATE_KEY_PASSWORD') |
+              Where-Object { [string]::IsNullOrEmpty([Environment]::GetEnvironmentVariable($_)) }
+            if ($missing) {
+              Write-Host "::error::tauri.conf.json has an updater public key, but these repository secrets are missing: $($missing -join ', '). See docs/release/updater-keys.md."
+              exit 1
+            }
+            npx tauri build --bundles nsis --config src-tauri/tauri.updater.conf.json
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            'updater=true' >> $env:GITHUB_OUTPUT
+          }
 
       - name: Installer smoke (install, run, uninstall)
         shell: pwsh
@@ -61,10 +86,22 @@ jobs:
           path: installer-smoke-logs
           if-no-files-found: warn
 
+      - name: Write latest.json for the updater
+        if: steps.bundle.outputs.updater == 'true'
+        shell: pwsh
+        run: |
+          $installers = @(Get-ChildItem src-tauri/target/release/bundle/nsis/*.exe)
+          if ($installers.Count -ne 1) { Write-Host "::error::expected one installer, found $($installers.Count)"; exit 1 }
+          node scripts/make-latest-json.mjs $installers[0].FullName src-tauri/target/release/bundle/nsis/latest.json
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Create Draft GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           draft: true
-          files: src-tauri/target/release/bundle/nsis/*.exe
+          files: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/nsis/*.sig
+            src-tauri/target/release/bundle/nsis/latest.json
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
