@@ -20,6 +20,7 @@
   import { dialogs } from '../stores/dialogStore.svelte';
   import { mediaGrantOne, mediaRevoke, newMediaScope } from '../ipc/media';
   import { createSvgThumbQueue, SVG_EXT } from '../ipc/svgThumbs';
+  import { isPortablePath } from '../ipc/portable';
   import {
     HOVER_PREVIEW_DELAY_MS,
     hoverPreviewKind,
@@ -117,7 +118,7 @@
   async function show(path: string): Promise<void> {
     const row = byPath.get(path);
     const k = row ? hoverPreviewKind(row.entry.name, row.entry.isDir) : null;
-    if (!enabled || blocked || !k || shownPath !== path) return;
+    if (!enabled || blocked || !k || shownPath !== path || isPortablePath(path)) return;
     const id = ++seq;
     // One scope per request: revoking it never touches a newer request's grant.
     const scope = newMediaScope('hover');

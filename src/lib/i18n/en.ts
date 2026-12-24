@@ -575,6 +575,24 @@ export const en = {
   },
   'recycle.emptied': 'Recycle Bin emptied',
 
+  // ── portable devices (FER-605) ────────────────────────────────────────
+  'sidebar.devices': 'Devices',
+  'device.fallback': 'Portable device',
+  'device.retry': 'Refresh the device folder and try again',
+  'device.incomplete': 'Incomplete list: {gaps}.',
+  'device.skipped': {
+    one: '1 item on the device could not be read',
+    other: '{count} items on the device could not be read',
+  },
+  'device.truncated': 'the folder is too large: the list is cut off',
+  'device.goHome': 'Go to home folder',
+  'device.copyingFrom': 'Copying from the device…',
+  'device.reading': 'Reading the device…',
+  'device.busyNote': 'This can take a while for a large folder or file.',
+  'device.noMove': 'Moving from or to a portable device is not supported. Copy instead.',
+  'device.noDeviceToDevice': 'Copying between device folders is not supported.',
+  'device.noArchive': 'Copying between an archive and a portable device is not supported.',
+
   // ── sidebar and places ─────────────────────────────────────────────────
   'sidebar.places': 'Places',
   'sidebar.tree': 'Tree',

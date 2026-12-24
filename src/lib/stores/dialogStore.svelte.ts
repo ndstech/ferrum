@@ -7,6 +7,13 @@ import { toast } from './toastStore.svelte';
 import { baseName, jobs as jobStore, type Job, type JobKind } from './jobsStore.svelte';
 import { planCopy } from '../ipc/mutations';
 import {
+  isPortablePath,
+  newPortableRequest,
+  portableCancel,
+  portablePlanCopyFrom,
+  portablePlanCopyTo,
+} from '../ipc/portable';
+import {
   archiveExtract,
   archiveExtractPreflight,
   archiveMultipartCheck,
@@ -20,7 +27,7 @@ import { isCancelledError, isMultipartError, isPasswordError } from '../ipc/arch
 import { isArchiveFile } from './archiveFetcher';
 import { defaultPackTarget, type PackFormat } from '../packService';
 import { FsError } from '../ipc/types';
-import { t } from '../i18n/index.svelte';
+import { t, type MessageKey } from '../i18n/index.svelte';
 import { errorText } from '../i18n/errors';
 
 const ARCHIVE_EXTS = new Set(['.zip', '.rar', '.7z']);
@@ -170,7 +177,13 @@ export type Dialog =
       conflicts: { source: string; dest: string }[];
       /** FER-572: a move pasted from the Windows clipboard (cut); the clipboard is emptied once it completes. */
       clipboardSequence?: number;
+      /** FER-605: a copy from or to a portable device (copy only, never a move). */
+      portable?: 'toDisk' | 'toDevice';
+      /** FER-605: every row the device folder shows is marked (select all). */
+      wholeFolder?: boolean;
     }
+  /** FER-605: the device is being read (planning a copy, fetching a file to open). */
+  | { kind: 'deviceBusy'; title: MessageKey; requestId: string }
   /** F2-14: Select/Unselect Group with a live match-count preview. */
   | { kind: 'selectGroup'; unselect: boolean; parent: string }
   /** F2-14: persist the current selection to a versioned file / load one. */
@@ -315,6 +328,16 @@ function settleDelete(d: Dialog | null): void {
   }
 }
 
+/** The paths are all rows of the active pane, marked (not just the row under the cursor). */
+function allMarked(paths: string[]): boolean {
+  const pane = activePane();
+  const marked = new Set(pane?.markedPaths?.() ?? []);
+  const shown = pane?.visibleEntries?.() ?? [];
+  return (
+    shown.length > 0 && shown.every((e) => marked.has(e.path)) && paths.every((p) => marked.has(p))
+  );
+}
+
 class DialogStore {
   private _current = $state<Dialog | null>(null);
   queue = $state<Dialog[]>([]);
@@ -401,9 +424,39 @@ class DialogStore {
     if (d.kind === 'fastScanOffer') d.choose(null, false);
     // FER-73: a dismissed password prompt settles its caller and lets it drop the password.
     if (d.kind === 'password') d.cancel?.();
+    // FER-605: closing it is how the user stops the device work.
+    if (d.kind === 'deviceBusy') {
+      this.cancelledDeviceTasks.add(d.requestId);
+      portableCancel(d.requestId);
+    }
 
     settleDelete(d);
     this._current = this.queue.shift() ?? null;
+  }
+
+  private cancelledDeviceTasks = new Set<string>();
+
+  /** FER-605: runs a cancellable device read behind a dialog with a Cancel button. Undefined
+   *  when the user cancelled; the result (or failure) is then dropped. */
+  async runDeviceTask<T>(
+    title: MessageKey,
+    run: (requestId: string) => Promise<T>,
+  ): Promise<{ value: T } | undefined> {
+    const requestId = newPortableRequest();
+    this.open({ kind: 'deviceBusy', title, requestId });
+    const finish = () => {
+      const mine = (d: Dialog | null) => d?.kind === 'deviceBusy' && d.requestId === requestId;
+      this.queue = this.queue.filter((d) => !mine(d));
+      if (mine(this._current)) this.dismiss();
+      return !this.cancelledDeviceTasks.delete(requestId);
+    };
+    try {
+      const value = await run(requestId);
+      return finish() ? { value } : undefined;
+    } catch (e) {
+      if (!finish()) return undefined;
+      throw e;
+    }
   }
 
   /** Close without any cancel/settle hooks: a flow moving on to its next step. */
@@ -704,6 +757,12 @@ class DialogStore {
       return;
     }
 
+    // FER-605: a device location on either side has its own copy commands.
+    if (isPortablePath(target) || paths.some(isPortablePath)) {
+      await this.beginPortableFlow(kind, paths, target);
+      return;
+    }
+
     // Source inside archive → extract members to the target directory.
     // FER-572: sources pasted from the clipboard are proven to exist on disk, so a folder
     // that merely has ".zip" in its name is not an archive.
@@ -771,6 +830,45 @@ class DialogStore {
         title: t(kind === 'copy' ? 'title.copy' : 'title.move'),
         message: errorText(e),
       });
+    }
+  }
+
+  /** FER-605: copy between a portable device and the disk. */
+  private async beginPortableFlow(kind: 'copy' | 'move', paths: string[], target: string) {
+    const toDevice = isPortablePath(target);
+    const fromDevice = paths.some(isPortablePath);
+    const refuse = (message: string) =>
+      this.open({
+        kind: 'error',
+        title: t(kind === 'copy' ? 'title.copy' : 'title.move'),
+        message,
+      });
+    if (kind === 'move') {
+      refuse(t('device.noMove'));
+    } else if (toDevice && fromDevice) {
+      refuse(t('device.noDeviceToDevice'));
+    } else if (toDevice ? paths.some((p) => archiveRootOf(p) !== null) : isInArchive(target)) {
+      refuse(t('device.noArchive'));
+    } else {
+      try {
+        const planned = await this.runDeviceTask('device.reading', (requestId) =>
+          (toDevice ? portablePlanCopyTo : portablePlanCopyFrom)(paths, target, requestId),
+        );
+        if (!planned) return;
+        const plan = planned.value;
+        this.open({
+          kind: 'copy',
+          paths,
+          target,
+          totalFiles: plan.totalFiles,
+          totalBytes: plan.totalBytes,
+          conflicts: plan.conflicts,
+          portable: toDevice ? 'toDevice' : 'toDisk',
+          wholeFolder: !toDevice && allMarked(paths),
+        });
+      } catch (e) {
+        refuse(e instanceof FsError ? e.message : String(e));
+      }
     }
   }
 

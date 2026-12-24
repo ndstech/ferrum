@@ -547,6 +547,24 @@ export const id: Catalog = {
     'Hapus permanen SEMUA isi Keranjang Sampah di semua drive ({count} item terdaftar)? Tindakan ini tidak bisa dibatalkan.',
   'recycle.emptied': 'Keranjang Sampah sudah dikosongkan',
 
+  // ── portable devices (FER-605) ────────────────────────────────────────
+  'sidebar.devices': 'Perangkat',
+  'device.fallback': 'Perangkat portabel',
+  'device.retry': 'Muat ulang folder perangkat, lalu coba lagi',
+  'device.incomplete': 'Daftar tidak lengkap: {gaps}.',
+  'device.skipped': {
+    one: '1 item di perangkat tidak dapat dibaca',
+    other: '{count} item di perangkat tidak dapat dibaca',
+  },
+  'device.truncated': 'folder terlalu besar: daftar terpotong',
+  'device.goHome': 'Ke folder home',
+  'device.copyingFrom': 'Menyalin dari perangkat…',
+  'device.reading': 'Membaca perangkat…',
+  'device.busyNote': 'Folder atau file besar bisa butuh waktu lama.',
+  'device.noMove': 'Pemindahan dari atau ke perangkat portabel tidak didukung. Gunakan Salin.',
+  'device.noDeviceToDevice': 'Penyalinan antar folder perangkat tidak didukung.',
+  'device.noArchive': 'Penyalinan antara arsip dan perangkat portabel tidak didukung.',
+
   // ── sidebar and places ─────────────────────────────────────────────────
   'sidebar.places': 'Lokasi',
   'sidebar.tree': 'Pohon',

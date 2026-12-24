@@ -338,7 +338,7 @@
               {/if}
               {#if expanded.has(op.operationId) && failureCount(op) > 0}
                 <ul class="failures">
-                  {#each op.failures ?? [] as f (f.path + f.message)}
+                  {#each op.failures ?? [] as f, i (`${i}:${f.path}`)}
                     <li>
                       <span class="mono path">{f.path}</span>
                       <span class="why">{f.message}</span>

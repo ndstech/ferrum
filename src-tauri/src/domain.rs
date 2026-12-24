@@ -128,6 +128,13 @@ pub fn validate_path(path: &str) -> Result<(), FsError> {
             "Path must not contain NUL",
         ));
     }
+    // FER-605: a device location is not a filesystem path; only `portable_*` commands take it.
+    if crate::portable::location::is_portable(path) {
+        return Err(FsError::new(
+            ErrorCode::InvalidPath,
+            "This is not available for a portable device",
+        ));
+    }
     Ok(())
 }
 

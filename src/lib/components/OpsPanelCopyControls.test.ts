@@ -149,3 +149,14 @@ describe('copy controls in the progress panel', () => {
     expect(ops.copyControls.size).toBe(0);
   });
 });
+
+describe('failures with the same text (FER-605)', () => {
+  it('lists both without a duplicate key error', async () => {
+    const same = { path: 'x', message: '1 item(s) on the device could not be read' };
+    ops.ops.clear();
+    ops.ops.set('op_1', running({ state: 'failed', failures: [same, same] }));
+    render(OpsPanel);
+    await fireEvent.click(screen.getByText(/Details/));
+    expect(screen.getAllByText(same.message)).toHaveLength(2);
+  });
+});
