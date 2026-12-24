@@ -139,6 +139,7 @@ pub fn walk(
     cancel: &CancelToken,
 ) -> Result<Walked, FsError> {
     let mut walked = Walked::default();
+    let mut folders = std::collections::HashMap::new();
     let mut seen = HashSet::new();
     let mut count = 0;
     let mut taken = HashSet::new();
@@ -150,7 +151,11 @@ pub fn walk(
         if !taken.insert(names::key(&node.name)) {
             continue;
         }
-        let folder = portable.path_of(&node.device, &node.parent);
+        // Looked up once per folder: the rows of a large selection share it.
+        let folder = folders
+            .entry((node.device.clone(), node.parent.clone()))
+            .or_insert_with(|| portable.path_of(&node.device, &node.parent))
+            .clone();
         // The folder the chosen rows came from may itself be incomplete.
         if whole_folder
             && let Some((skipped, truncated)) = portable.listing_gap(&node.device, &node.parent)
