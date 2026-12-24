@@ -519,6 +519,23 @@
 
       <div class="rowSplit">
         <div class="lbl">
+          <div class="name">Hover preview of images</div>
+          <div class="desc">
+            Show a large picture of an image when the pointer rests on it in the list or grid
+          </div>
+        </div>
+        <input
+          class="switch"
+          type="checkbox"
+          role="switch"
+          checked={ui.hoverPreview}
+          aria-label="Hover preview of images"
+          onchange={(e) => (ui.hoverPreview = (e.currentTarget as HTMLInputElement).checked)}
+        />
+      </div>
+
+      <div class="rowSplit">
+        <div class="lbl">
           <div class="name">Show OneDrive in Places</div>
           <div class="desc">OneDrive folders found on this PC</div>
         </div>

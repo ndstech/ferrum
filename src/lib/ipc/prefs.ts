@@ -135,6 +135,8 @@ export interface Prefs extends Partial<FileOperationPrefs> {
   diskUsageCacheWarnHours?: number;
   /** FER-491: address bar on its own full-width row (absent in old configs = false). */
   addressOwnRow?: boolean;
+  /** FER-608: hover preview of images in the list and grid (absent = false). */
+  hoverPreview?: boolean;
   /** FER-477a: folder sizes from the FerrumIndexer in the Size column (absent = false). */
   indexerFolderSizes?: boolean;
   /** FER-598: include Windows Recent in the Recent files list (absent = true). */
@@ -253,6 +255,7 @@ export function defaultPrefs(): Prefs {
     diskUsageFastOffer: true,
     diskUsageCacheWarnHours: 24,
     addressOwnRow: false,
+    hoverPreview: false,
     indexerFolderSizes: false,
     syncJournalSkip: false,
     includeWindowsRecent: true,
