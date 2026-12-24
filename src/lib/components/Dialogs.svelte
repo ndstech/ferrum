@@ -182,7 +182,7 @@
         fastDontAsk = false;
         rarProbing = false;
         rarAvailable = false;
-        name = d.kind === 'rename' ? d.original : '';
+        name = d.kind === 'rename' ? d.original : d.kind === 'restoreTarget' ? d.initial : '';
         commentDraft = d.kind === 'comment' ? d.initial : '';
         if (d.kind === 'pack') {
           packFormat = d.format;
@@ -387,6 +387,18 @@
     } catch (e) {
       fail(e);
     }
+  }
+
+  // FER-601: close first, so a dialog the action opens is not closed with this one.
+  function submitDanger(run: () => void) {
+    dialogs.close();
+    run();
+  }
+
+  function submitRestoreTarget(run: (dir: string) => void) {
+    const dir = name.trim();
+    dialogs.close();
+    run(dir);
   }
 
   /** F2-27: confirmed quit — closes the (last) window, ending the app. */
@@ -654,14 +666,23 @@
   function onEnter(e: KeyboardEvent, t: HTMLElement) {
     if (busy) return;
     // A held-down or doubled Enter must never confirm a destructive / overwriting dialog.
-    if (e.repeat && (d?.kind === 'delete' || d?.kind === 'copy' || d?.kind === 'move')) return;
+    if (
+      e.repeat &&
+      (d?.kind === 'delete' ||
+        d?.kind === 'confirmDanger' ||
+        d?.kind === 'copy' ||
+        d?.kind === 'move')
+    )
+      return;
     // Delete is destructive: only a bare Enter on the dialog itself confirms. Enter on the
     // "permanently" checkbox does nothing (Space toggles it).
-    if (d?.kind === 'delete' && t !== modalEl) return;
+    if ((d?.kind === 'delete' || d?.kind === 'confirmDanger') && t !== modalEl) return;
     if (d?.kind === 'mkdir' && name.trim()) void submitMkdir(d.parent);
     else if (d?.kind === 'newfile' && name.trim()) void submitNewFile(d.parent);
     else if (d?.kind === 'rename' && name.trim()) void submitRename(d.path);
     else if (d?.kind === 'delete') void submitDelete(d.paths);
+    else if (d?.kind === 'confirmDanger') submitDanger(d.run);
+    else if (d?.kind === 'restoreTarget' && name.trim()) submitRestoreTarget(d.run);
     else if (d?.kind === 'selectGroup' && name.trim()) submitSelectGroup(d.unselect);
     else if (d?.kind === 'saveSelection') void submitSaveSelection(d.parent, d.names);
     else if (d?.kind === 'loadSelection') void submitLoadSelection(d);
@@ -834,9 +855,30 @@
         placeholder="Archive password"
         disabled={busy}
       />
+    {:else if d.kind === 'confirmDanger'}
+      <h2 id="dlg-title">{d.title}</h2>
+      <p>{d.message}</p>
+      {#if d.items.length > 0}
+        <ul class="list">
+          {#each d.items.slice(0, 5) as p, i (i)}
+            <li class="mono">{p}</li>
+          {/each}
+          {#if d.items.length > 5}<li class="dim">… and {d.items.length - 5} more</li>{/if}
+        </ul>
+      {/if}
+    {:else if d.kind === 'restoreTarget'}
+      <h2 id="dlg-title">Restore to folder</h2>
+      <p>{d.count === 1 ? 'Restore 1 item to:' : `Restore ${d.count} items to:`}</p>
+      <input
+        bind:this={inputEl}
+        bind:value={name}
+        aria-label="Target folder"
+        placeholder="Folder path"
+        spellcheck="false"
+      />
     {:else if d.kind === 'extractConflicts'}
       <!-- FER-368 (D21): ONE ask for the whole extraction batch. -->
-      <h2 id="dlg-title">Extract conflicts</h2>
+      <h2 id="dlg-title">{d.title ?? 'Extract conflicts'}</h2>
       <p>
         {d.conflicts.length}
         name conflict{d.conflicts.length === 1 ? '' : 's'} in
@@ -1198,7 +1240,19 @@
             onclick={() => dialogs.confirmExtractConflicts(extractPolicy)}
             disabled={busy}
           >
-            <Mnemonic label="&Extract" />
+            <Mnemonic label={d.confirmLabel ?? '&Extract'} />
+          </button>
+        {:else if d.kind === 'confirmDanger'}
+          <button class="primary danger" onclick={() => submitDanger(d.run)}>
+            {d.confirmLabel}
+          </button>
+        {:else if d.kind === 'restoreTarget'}
+          <button
+            class="primary"
+            onclick={() => submitRestoreTarget(d.run)}
+            disabled={!name.trim()}
+          >
+            <Mnemonic label="&Continue" />
           </button>
         {:else if d.kind === 'copy' || d.kind === 'move'}
           <button

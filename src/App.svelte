@@ -14,6 +14,7 @@
   import SettingsDialog from './lib/components/SettingsDialog.svelte';
   import { initProviderSetup } from './lib/ai/providerSettings';
   import ActivityPage from './lib/components/ActivityPage.svelte';
+  import RecycleBinPage from './lib/components/RecycleBinPage.svelte';
   import SyncProfilesPage from './lib/components/sync/SyncProfilesPage.svelte';
   import AutomationPage from './lib/components/automation/AutomationPage.svelte';
   import { automationUiEnabled } from './lib/featureFlags';
@@ -271,6 +272,9 @@
     <Toast />
     {#if ui.activityOpen}
       <ActivityPage onclose={() => (ui.activityOpen = false)} />
+    {/if}
+    {#if ui.recycleBinOpen}
+      <RecycleBinPage onclose={() => (ui.recycleBinOpen = false)} />
     {/if}
     {#if automationUiEnabled && ui.automationOpen}
       <AutomationPage onclose={() => (ui.automationOpen = false)} />

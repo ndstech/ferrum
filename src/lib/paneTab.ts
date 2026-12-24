@@ -2,7 +2,7 @@
  * FER-489: Tab / Shift+Tab in the main window only move between the two panes' file lists
  * (Total Commander). Modals, popups, the AI chat and the search panel keep native Tab.
  */
-import { ui, type PaneId } from './uiState.svelte';
+import { ui, fullPageOpen, type PaneId } from './uiState.svelte';
 import { paneById } from './stores/panesRegistry.svelte';
 import { contextMenu } from './stores/contextMenuStore.svelte';
 import { historyMenu } from './stores/historyMenuStore.svelte';
@@ -27,7 +27,7 @@ function paneIdOf(el: Element | null): PaneId | undefined {
 export function handlePaneTab(e: KeyboardEvent): boolean {
   if (e.ctrlKey || e.metaKey || e.altKey || e.key !== 'Tab') return false;
   if (modalDepth() > 0) return false; // FER-577: any open modal keeps its own Tab
-  if (ui.settingsOpen || ui.activityOpen || ui.syncProfilesOpen || ui.automationOpen) return false;
+  if (ui.settingsOpen || fullPageOpen()) return false;
   if (contextMenu.isOpen || historyMenu.isOpen || hotlist.menuOpen) return false;
   const t = e.target instanceof Element ? e.target : null;
   if (t?.closest(OWN_TAB_SCOPES)) return false;
