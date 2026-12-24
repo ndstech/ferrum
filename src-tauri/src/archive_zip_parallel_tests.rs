@@ -1,7 +1,8 @@
 //! FER-606: the threaded ZIP writer must produce the sequential archive, and fail like it.
 
 use super::super::{
-    SOURCE_UNREADABLE, create_zip_progress_threaded, create_zip_via_progress_with_level, test_zip,
+    SOURCE_UNREADABLE, create_zip_progress_threaded, create_zip_via_progress_with_level,
+    needs_zip64, test_zip,
 };
 use super::{Config, Opener, open_file};
 use crate::archive_contract::{
@@ -420,4 +421,54 @@ fn a_panic_in_a_worker_is_an_error_not_a_hang() {
     assert_eq!(error.code, ArchiveErrorCode::Io);
     assert!(error.message.contains("f061.dat"), "{error:?}");
     assert!(dir.leftovers().is_empty());
+}
+
+#[test]
+fn only_large_or_unmeasured_files_get_zip64_sizes() {
+    assert!(!needs_zip64(Some(0)));
+    assert!(!needs_zip64(Some(super::SMALL_LIMIT)));
+    assert!(needs_zip64(Some(u32::MAX as u64 - 1)));
+    assert!(needs_zip64(Some(u64::MAX)));
+    assert!(needs_zip64(None));
+}
+
+/// Needs about 4 GiB of free disk in the temp folder for some seconds.
+#[test]
+#[ignore = "writes a 4 GiB source file; run by hand"]
+fn a_file_over_four_gib_is_packed_whole() {
+    let dir = Dir::new("over4g");
+    let file = dir.source().join("big.bin");
+    let len = u32::MAX as u64 + 4096;
+    fs::File::create(&file).unwrap().set_len(len).unwrap();
+    fs::write(dir.source().join("z-after.txt"), b"after").unwrap();
+    let zip = dir.out("big.zip");
+    create_zip_progress_threaded(
+        &[dir.source().to_string_lossy().into_owned()],
+        &zip,
+        &ArchiveLimits {
+            // As in `archive_jobs::run_create_every`.
+            max_entries: 100_000,
+            max_total_bytes: u64::MAX,
+            max_entry_bytes: 512 * 1024 * 1024,
+            max_depth: 32,
+        },
+        ArchiveConflictPolicy::Overwrite,
+        ArchiveCompressionLevel::Fast,
+        4,
+        &mut |_| true,
+    )
+    .unwrap();
+    let mut archive = zip::ZipArchive::new(fs::File::open(&zip).unwrap()).unwrap();
+    let mut big = archive.by_name("src/big.bin").unwrap();
+    assert_eq!(big.size(), len);
+    // Reading to the end also checks the CRC.
+    assert_eq!(std::io::copy(&mut big, &mut std::io::sink()).unwrap(), len);
+    drop(big);
+    let mut after = String::new();
+    archive
+        .by_name("src/z-after.txt")
+        .unwrap()
+        .read_to_string(&mut after)
+        .unwrap();
+    assert_eq!(after, "after");
 }

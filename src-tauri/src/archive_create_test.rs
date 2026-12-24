@@ -768,6 +768,14 @@ fn options_for_entry(
     options
 }
 
+/// Whether a member gets ZIP64 size fields, which must be decided before it is written: without
+/// them the `zip` crate refuses more than 4 GiB. The margin covers a file that still grows and
+/// data that deflate makes slightly larger. An unknown size counts as large.
+fn needs_zip64(len: Option<u64>) -> bool {
+    const FROM: u64 = 3 * 1024 * 1024 * 1024;
+    len.is_none_or(|len| len >= FROM)
+}
+
 /// Like [`create_zip_with_policy`], but with progress and cooperative cancellation (FER-60).
 pub fn create_zip_progress(
     sources: &[String],
@@ -986,7 +994,8 @@ fn write_zip<W: Write + std::io::Seek>(
                     // half-written member.
                     let mut src = (workers.open)(&entry.disk_path)
                         .map_err(|e| read_err(e, &entry.disk_path))?;
-                    let file_options = options_for_entry(base_options.clone(), &entry.disk_path);
+                    let file_options = options_for_entry(base_options.clone(), &entry.disk_path)
+                        .large_file(needs_zip64(lens[index]));
                     writer
                         .start_file(entry.archive_name.as_str(), file_options)
                         .map_err(|e| zip_err(e, "ZIP entry start"))?;
