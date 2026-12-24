@@ -7,6 +7,7 @@
  * `saveError` (shown in Settings) and retries on the next change; nothing
  * ever claims "saved" that isn't (FER-370 APP-03).
  */
+import { normalizeLocale } from '../i18n/index.svelte';
 import { normalizeIconTheme } from '../fileIcon';
 import {
   ui,
@@ -87,6 +88,7 @@ function snapshot(session: unknown): string {
     ui.diskUsageCacheWarnHours,
     ui.addressOwnRow,
     ui.hoverPreview,
+    ui.language,
     ui.indexerFolderSizes,
     ui.syncJournalSkip,
     ui.includeWindowsRecent,
@@ -167,6 +169,7 @@ export class PrefsStore {
       ui.diskUsageCacheWarnHours = sanitizeWarnHours(p.diskUsageCacheWarnHours);
       ui.addressOwnRow = p.addressOwnRow === true;
       ui.hoverPreview = p.hoverPreview === true;
+      ui.language = normalizeLocale(p.language);
       ui.indexerFolderSizes = p.indexerFolderSizes === true;
       ui.syncJournalSkip = p.syncJournalSkip === true;
       ui.includeWindowsRecent = p.includeWindowsRecent !== false;
@@ -295,6 +298,7 @@ export class PrefsStore {
       diskUsageCacheWarnHours: sanitizeWarnHours(ui.diskUsageCacheWarnHours),
       addressOwnRow: ui.addressOwnRow,
       hoverPreview: ui.hoverPreview,
+      language: ui.language,
       indexerFolderSizes: ui.indexerFolderSizes,
       syncJournalSkip: ui.syncJournalSkip,
       includeWindowsRecent: ui.includeWindowsRecent,

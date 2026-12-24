@@ -60,6 +60,8 @@ pub struct Prefs {
     /// FER-608: hover preview of images and videos (large picture or video frame after the pointer rests on one).
     /// Off by default; the webview owns the behaviour, this only stores the setting.
     pub hover_preview: bool,
+    /// FER-610: UI language, `en` (default) or `id`. Unknown values become `en`.
+    pub language: String,
     /// FER-477a: show folder sizes from the FerrumIndexer in the Size column
     /// (only answered in its High performance mode). Off by default.
     pub indexer_folder_sizes: bool,
@@ -253,6 +255,7 @@ impl Default for Prefs {
             disk_usage_cache_warn_hours: 24,
             address_own_row: false,
             hover_preview: false,
+            language: "en".into(),
             indexer_folder_sizes: false,
             sync_journal_skip: false,
             include_windows_recent: true,
@@ -293,6 +296,10 @@ fn valid_palette(s: &str) -> bool {
 
 fn valid_terminal(s: &str) -> bool {
     matches!(s, "auto" | "wt" | "cmd" | "powershell")
+}
+
+fn valid_language(s: &str) -> bool {
+    matches!(s, "en" | "id")
 }
 
 fn valid_density(s: &str) -> bool {
@@ -379,6 +386,9 @@ impl Prefs {
         }
         if !valid_terminal(&self.terminal) {
             self.terminal = "auto".into();
+        }
+        if !valid_language(&self.language) {
+            self.language = "en".into();
         }
         self.pane_split = normalize_pane_split(self.pane_split);
         if !valid_tab_width(&self.tabs.tab_width) {
@@ -705,6 +715,23 @@ mod tests {
     }
 
     #[test]
+    fn language_defaults_to_english_and_rejects_unknown_values() {
+        assert_eq!(Prefs::default().language, "en");
+        let dir = temp("language");
+        fs::write(dir.join(FILE_NAME), r#"{"theme":"light"}"#).unwrap();
+        assert_eq!(load_from(&dir).language, "en");
+        let p = Prefs {
+            language: "id".into(),
+            ..Prefs::default()
+        };
+        save_to(&dir, &p).unwrap();
+        assert_eq!(load_from(&dir).language, "id");
+        fs::write(dir.join(FILE_NAME), r#"{"language":"xx"}"#).unwrap();
+        assert_eq!(load_from(&dir).language, "en");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn round_trips_and_validates_garbage() {
         let dir = temp("round");
         let p = Prefs {
@@ -736,6 +763,7 @@ mod tests {
             disk_usage_cache_warn_hours: 72,
             address_own_row: true,
             hover_preview: true,
+            language: "id".into(),
             indexer_folder_sizes: true,
             sync_journal_skip: true,
             include_windows_recent: true,
@@ -891,6 +919,7 @@ mod tests {
                 disk_usage_cache_warn_hours: 0, // invalid -> default 24
                 address_own_row: false,
                 hover_preview: false,
+                language: "xx".into(), // invalid -> "en"
                 indexer_folder_sizes: false,
                 sync_journal_skip: false,
                 include_windows_recent: true,
