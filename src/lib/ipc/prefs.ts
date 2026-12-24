@@ -139,6 +139,8 @@ export interface Prefs extends Partial<FileOperationPrefs> {
   hoverPreview?: boolean;
   /** FER-610: UI language (absent or unknown = 'en'). */
   language?: 'en' | 'id';
+  /** FER-609: look for a signed update once a day (absent = true). */
+  checkForUpdates?: boolean;
   /** FER-477a: folder sizes from the FerrumIndexer in the Size column (absent = false). */
   indexerFolderSizes?: boolean;
   /** FER-598: include Windows Recent in the Recent files list (absent = true). */
@@ -259,6 +261,7 @@ export function defaultPrefs(): Prefs {
     addressOwnRow: false,
     hoverPreview: false,
     language: 'en',
+    checkForUpdates: true,
     indexerFolderSizes: false,
     syncJournalSkip: false,
     includeWindowsRecent: true,

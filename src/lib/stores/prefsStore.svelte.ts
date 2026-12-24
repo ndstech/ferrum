@@ -89,6 +89,7 @@ function snapshot(session: unknown): string {
     ui.addressOwnRow,
     ui.hoverPreview,
     ui.language,
+    ui.checkForUpdates,
     ui.indexerFolderSizes,
     ui.syncJournalSkip,
     ui.includeWindowsRecent,
@@ -170,6 +171,7 @@ export class PrefsStore {
       ui.addressOwnRow = p.addressOwnRow === true;
       ui.hoverPreview = p.hoverPreview === true;
       ui.language = normalizeLocale(p.language);
+      ui.checkForUpdates = p.checkForUpdates !== false;
       ui.indexerFolderSizes = p.indexerFolderSizes === true;
       ui.syncJournalSkip = p.syncJournalSkip === true;
       ui.includeWindowsRecent = p.includeWindowsRecent !== false;
@@ -299,6 +301,7 @@ export class PrefsStore {
       addressOwnRow: ui.addressOwnRow,
       hoverPreview: ui.hoverPreview,
       language: ui.language,
+      checkForUpdates: ui.checkForUpdates,
       indexerFolderSizes: ui.indexerFolderSizes,
       syncJournalSkip: ui.syncJournalSkip,
       includeWindowsRecent: ui.includeWindowsRecent,

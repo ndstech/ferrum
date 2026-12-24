@@ -43,6 +43,7 @@
   import RecentSettingsSection from './RecentSettingsSection.svelte';
   import IndexerSettingsSection from './IndexerSettingsSection.svelte';
   import ArchiveSettingsSection from './ArchiveSettingsSection.svelte';
+  import UpdateSettingsSection from './UpdateSettingsSection.svelte';
   import {
     setShellIntegration,
     shellIntegrationStatus,
@@ -1076,6 +1077,7 @@
       <IndexerSettingsSection />
       <ArchiveSettingsSection />
       <AiSettingsSection />
+      <UpdateSettingsSection />
     </div>
   </section>
 </div>

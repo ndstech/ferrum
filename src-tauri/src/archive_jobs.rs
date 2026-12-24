@@ -16,6 +16,8 @@ use crate::archive_contract::{
     ArchiveTestReport,
 };
 use crate::archive_multipart::{MultipartStyle, detect, missing_volumes};
+use crate::copy_native::{Media, media_of};
+use crate::copy_pool::{Budget, Priority, ThreadSetting, media_profile};
 use serde::Serialize;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -113,6 +115,7 @@ fn run_extract_every(
     interval: Duration,
     emit: &mut dyn FnMut(ArchiveProgressEvent),
 ) -> Result<(), ArchiveError> {
+    let _busy = crate::busy::enter(crate::busy::Job::Archive); // FER-609
     guard_multipart(Path::new(&request.archive_path))?;
     let registration = begin_job(request_id)?;
     let token = registration.token().clone();
@@ -128,6 +131,72 @@ fn run_extract_every(
             !token.is_cancelled()
         })
     })
+}
+
+/// Most worker threads one ZIP pack uses (FER-606): the single writer limits gains beyond this.
+const ZIP_MAX_THREADS: usize = 8;
+
+/// Worker threads wanted for a ZIP pack: the copy engine's Settings defaults and media ceiling
+/// (few threads on a spinning disk), leaving one core free. Low (background) priority keeps the
+/// job on one thread.
+fn zip_thread_target(
+    setting: ThreadSetting,
+    priority: Priority,
+    media: Media,
+    cores: usize,
+) -> usize {
+    let ceiling = cores
+        .saturating_sub(1)
+        .min(media_profile(media, false).1)
+        .clamp(1, ZIP_MAX_THREADS);
+    match (priority, setting) {
+        (Priority::Background, _) => 1,
+        (Priority::Normal, ThreadSetting::Auto) => ceiling,
+        (Priority::Normal, ThreadSetting::Fixed(n)) => n.clamp(1, ceiling),
+    }
+}
+
+/// Slots taken from the global worker budget, given back on drop.
+struct ZipWorkers {
+    budget: &'static Budget,
+    slots: usize,
+}
+
+impl ZipWorkers {
+    fn claim(sources: &[String], destination: &str) -> Self {
+        // The slowest drive involved decides, as for copy jobs.
+        let media = sources
+            .iter()
+            .map(|s| media_of(Path::new(s)))
+            .fold(media_of(Path::new(destination)), Media::slower);
+        let (setting, priority) = crate::copy_pool::defaults();
+        let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+        Self::claim_from(
+            crate::copy_pool::global_budget(),
+            zip_thread_target(setting, priority, media, cores),
+        )
+    }
+
+    /// The first slot is always granted (as for copy jobs); the rest only while free.
+    fn claim_from(budget: &'static Budget, want: usize) -> Self {
+        let mut slots = 0;
+        while slots < want && budget.try_acquire(slots == 0) {
+            slots += 1;
+        }
+        Self { budget, slots }
+    }
+
+    fn threads(&self) -> usize {
+        self.slots
+    }
+}
+
+impl Drop for ZipWorkers {
+    fn drop(&mut self) {
+        for _ in 0..self.slots {
+            self.budget.release();
+        }
+    }
 }
 
 /// Create an archive with cancel + throttled progress (FER-60/FER-67). `request_id` is the
@@ -151,6 +220,7 @@ pub fn run_create_every(
     interval: Duration,
     emit: &mut dyn FnMut(ArchiveProgressEvent),
 ) -> Result<std::path::PathBuf, ArchiveError> {
+    let _busy = crate::busy::enter(crate::busy::Job::Archive); // FER-609
     let registration = begin_job(request_id)?;
     let token = registration.token().clone();
     let id = request_id.unwrap_or_default().to_owned();
@@ -165,7 +235,7 @@ pub fn run_create_every(
             !token.is_cancelled()
         };
         match request.format {
-            ArchiveCreateFormat::Zip => crate::archive_create_test::create_zip_progress_with_level(
+            ArchiveCreateFormat::Zip => crate::archive_create_test::create_zip_progress_threaded(
                 &request.source_paths,
                 Path::new(&request.destination_path),
                 &crate::archive_contract::ArchiveLimits {
@@ -176,6 +246,7 @@ pub fn run_create_every(
                 },
                 request.conflict,
                 request.level(),
+                ZipWorkers::claim(&request.source_paths, &request.destination_path).threads(),
                 &mut progress,
             ),
             ArchiveCreateFormat::Sevenz => {
@@ -205,6 +276,7 @@ pub fn run_test(
     request_id: Option<&str>,
     emit: &mut dyn FnMut(ArchiveProgressEvent),
 ) -> Result<ArchiveTestReport, ArchiveError> {
+    let _busy = crate::busy::enter(crate::busy::Job::Archive); // FER-609
     guard_multipart(Path::new(archive_path))?;
     let registration = begin_job(request_id)?;
     let id = request_id.unwrap_or_default().to_owned();
@@ -396,6 +468,35 @@ mod tests {
     use super::*;
     use std::fs;
     use std::path::PathBuf;
+
+    #[test]
+    fn zip_threads_follow_settings_and_leave_a_core_free() {
+        use Priority::{Background, Normal};
+        use ThreadSetting::{Auto, Fixed};
+        let ssd =
+            |setting, priority, cores| zip_thread_target(setting, priority, Media::Ssd, cores);
+        assert_eq!(ssd(Auto, Normal, 20), ZIP_MAX_THREADS);
+        assert_eq!(ssd(Auto, Normal, 4), 3);
+        assert_eq!(ssd(Auto, Normal, 1), 1);
+        assert_eq!(ssd(Fixed(2), Normal, 20), 2);
+        assert_eq!(ssd(Fixed(16), Normal, 4), 3);
+        assert_eq!(ssd(Auto, Background, 20), 1);
+        assert_eq!(ssd(Fixed(16), Background, 20), 1);
+        assert_eq!(zip_thread_target(Fixed(16), Normal, Media::Hdd, 20), 2);
+    }
+
+    #[test]
+    fn zip_workers_share_the_global_budget_and_give_it_back() {
+        static BUDGET: Budget = Budget::new(5);
+        let first = ZipWorkers::claim_from(&BUDGET, 4);
+        let second = ZipWorkers::claim_from(&BUDGET, 4);
+        assert_eq!((first.threads(), second.threads()), (4, 1));
+        // A full budget still grants the one thread a job needs.
+        let third = ZipWorkers::claim_from(&BUDGET, 4);
+        assert_eq!(third.threads(), 1);
+        drop((first, second, third));
+        assert_eq!(BUDGET.used(), 0);
+    }
 
     fn dir(tag: &str) -> PathBuf {
         let nanos = std::time::SystemTime::now()

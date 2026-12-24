@@ -332,6 +332,8 @@ fn direction_of(from: Side) -> SyncDirection {
 
 /// Execute one profile run. Never panics on filesystem errors; every failure ends in an outcome.
 pub fn run(req: &EngineRequest<'_>) -> EngineReport {
+    // FER-609: a real run (not a preview) holds back an update install.
+    let _busy = (!req.dry_run).then(|| crate::busy::enter(crate::busy::Job::Sync));
     let profile = req.profile;
     req.sink.phase(Phase::Checking);
 

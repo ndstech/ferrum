@@ -664,6 +664,21 @@ export const id: Catalog = {
   'settings.addressRow': 'Bilah alamat di baris sendiri',
   'settings.addressRow.desc':
     'Baris path selebar panel di atas toolbar, agar path panjang tetap terbaca di panel sempit',
+  'update.section': 'Pembaruan',
+  'update.check': 'Cek pembaruan',
+  'update.check.desc':
+    'Sekali sehari Ferrum menanyakan versi terbaru ke GitHub. Tidak ada data tentang PC ini yang dikirim, dan tidak ada yang dipasang sebelum tombol Perbarui dipilih.',
+  'update.version': 'Versi {version}',
+  'update.versionAvailable': 'Versi {version} tersedia.',
+  'update.checking': 'Mengecek…',
+  'update.checkNow': 'Cek sekarang',
+  'update.downloading': 'Mengunduh…',
+  'update.install': 'Perbarui',
+  'update.notice': 'Pembaruan tersedia',
+  'update.notice.title': 'Ferrum {version} tersedia',
+  'update.notice.sub': 'Versi sekarang {version}. Ferrum ditutup saat pembaruan dipasang.',
+  'update.later': 'Nanti',
+  'update.upToDate': 'Ferrum sudah versi terbaru.',
   'settings.hoverPreview': 'Pratinjau gambar dan video saat disorot',
   'settings.hoverPreview.desc':
     'Tampilkan gambar besar, atau satu frame video, saat kursor diam di atasnya',

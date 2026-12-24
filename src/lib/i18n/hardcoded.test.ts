@@ -41,6 +41,8 @@ const components = [
   'TabStrip',
   'Titlebar',
   'TreeSidebar',
+  'UpdateNotice',
+  'UpdateSettingsSection',
 ].map((name) => `components/${name}.svelte`);
 
 const modules = [
@@ -58,6 +60,7 @@ const modules = [
   'stores/recentView.svelte.ts',
   'stores/searchStore.svelte.ts',
   'stores/shellStore.svelte.ts',
+  'stores/updateStore.svelte.ts',
 ];
 
 /** Product names, key names and ids that are written the same in every language. */

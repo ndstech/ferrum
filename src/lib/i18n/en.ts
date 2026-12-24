@@ -693,6 +693,21 @@ export const en = {
   'settings.addressRow': 'Address bar on its own row',
   'settings.addressRow.desc':
     'Full-width path row above the toolbar, so long paths stay readable in narrow panes',
+  'update.section': 'Updates',
+  'update.check': 'Check for updates',
+  'update.check.desc':
+    'Once a day Ferrum asks GitHub for the newest version. Nothing about this PC is sent, and nothing is installed until you choose Update.',
+  'update.version': 'Version {version}',
+  'update.versionAvailable': 'Version {version} is available.',
+  'update.checking': 'Checking…',
+  'update.checkNow': 'Check now',
+  'update.downloading': 'Downloading…',
+  'update.install': 'Update',
+  'update.notice': 'Update available',
+  'update.notice.title': 'Ferrum {version} is available',
+  'update.notice.sub': 'You have {version}. Ferrum closes while the update installs.',
+  'update.later': 'Later',
+  'update.upToDate': 'Ferrum is up to date.',
   'settings.hoverPreview': 'Hover preview of images and videos',
   'settings.hoverPreview.desc':
     'Show a large picture of an image, or a still frame of a video, when the pointer rests on it',
