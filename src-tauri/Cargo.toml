@@ -47,6 +47,9 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 tauri = { version = "2.12.0", features = [] }
 getrandom = "0.3"
 tauri-plugin-log = "2"
+# FER-609: signed auto-update. Used from Rust only (no webview permission). `zip` is off: the v2
+# updater artifact is the NSIS installer itself.
+tauri-plugin-updater = { version = "2", default-features = false, features = ["rustls-tls", "system-proxy"] }
 trash = "5"
 sha2 = "0.10"
 # Automation P1.1 (design §8.4): approval and profile-baseline MACs (already in the lock).
@@ -129,6 +132,10 @@ libc = "0.2"
 [dev-dependencies]
 tempfile = "3"
 png = "0.18"
+# FER-609: the updater tests make a throwaway key pair and sign with it, and drive the real check
+# and download against a mock app.
+minisign = "0.7"
+tauri = { version = "2.12.0", features = ["test"] }
 
 # FER-588: sevenz-rust2 0.20.2 vendored with bounded header counts and fallible allocations, so a
 # hostile 7z header returns an error instead of aborting the process. See

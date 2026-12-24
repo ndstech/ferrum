@@ -222,6 +222,7 @@ fn run(
     cancelled: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&DeleteProgress),
 ) -> DeleteJobResult {
+    let _busy = crate::busy::enter(crate::busy::Job::Delete); // FER-609
     let total = paths.len();
     let mut report = DeleteReport {
         requested: total,

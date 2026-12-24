@@ -113,6 +113,7 @@ fn run_extract_every(
     interval: Duration,
     emit: &mut dyn FnMut(ArchiveProgressEvent),
 ) -> Result<(), ArchiveError> {
+    let _busy = crate::busy::enter(crate::busy::Job::Archive); // FER-609
     guard_multipart(Path::new(&request.archive_path))?;
     let registration = begin_job(request_id)?;
     let token = registration.token().clone();
@@ -151,6 +152,7 @@ pub fn run_create_every(
     interval: Duration,
     emit: &mut dyn FnMut(ArchiveProgressEvent),
 ) -> Result<std::path::PathBuf, ArchiveError> {
+    let _busy = crate::busy::enter(crate::busy::Job::Archive); // FER-609
     let registration = begin_job(request_id)?;
     let token = registration.token().clone();
     let id = request_id.unwrap_or_default().to_owned();
@@ -205,6 +207,7 @@ pub fn run_test(
     request_id: Option<&str>,
     emit: &mut dyn FnMut(ArchiveProgressEvent),
 ) -> Result<ArchiveTestReport, ArchiveError> {
+    let _busy = crate::busy::enter(crate::busy::Job::Archive); // FER-609
     guard_multipart(Path::new(archive_path))?;
     let registration = begin_job(request_id)?;
     let id = request_id.unwrap_or_default().to_owned();

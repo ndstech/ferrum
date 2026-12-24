@@ -60,6 +60,9 @@ pub struct Prefs {
     /// FER-608: hover preview of images and videos (large picture or video frame after the pointer rests on one).
     /// Off by default; the webview owns the behaviour, this only stores the setting.
     pub hover_preview: bool,
+    /// FER-609: look for a signed update once a day. On by default; does nothing while no update
+    /// key is built in.
+    pub check_for_updates: bool,
     /// FER-477a: show folder sizes from the FerrumIndexer in the Size column
     /// (only answered in its High performance mode). Off by default.
     pub indexer_folder_sizes: bool,
@@ -253,6 +256,7 @@ impl Default for Prefs {
             disk_usage_cache_warn_hours: 24,
             address_own_row: false,
             hover_preview: false,
+            check_for_updates: true,
             indexer_folder_sizes: false,
             sync_journal_skip: false,
             include_windows_recent: true,
@@ -690,6 +694,21 @@ mod tests {
     }
 
     #[test]
+    fn check_for_updates_defaults_on_and_old_configs_load_with_it() {
+        assert!(Prefs::default().check_for_updates);
+        let dir = temp("updates");
+        fs::write(dir.join(FILE_NAME), r#"{"theme":"light"}"#).unwrap();
+        assert!(load_from(&dir).check_for_updates);
+        let p = Prefs {
+            check_for_updates: false,
+            ..Prefs::default()
+        };
+        save_to(&dir, &p).unwrap();
+        assert!(!load_from(&dir).check_for_updates);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn hover_preview_defaults_off_and_old_configs_load_without_it() {
         assert!(!Prefs::default().hover_preview);
         let dir = temp("hover");
@@ -736,6 +755,7 @@ mod tests {
             disk_usage_cache_warn_hours: 72,
             address_own_row: true,
             hover_preview: true,
+            check_for_updates: false,
             indexer_folder_sizes: true,
             sync_journal_skip: true,
             include_windows_recent: true,
@@ -891,6 +911,7 @@ mod tests {
                 disk_usage_cache_warn_hours: 0, // invalid -> default 24
                 address_own_row: false,
                 hover_preview: false,
+                check_for_updates: true,
                 indexer_folder_sizes: false,
                 sync_journal_skip: false,
                 include_windows_recent: true,

@@ -11,6 +11,8 @@
   import Dialogs from './lib/components/Dialogs.svelte';
   import CommandPalette from './lib/components/CommandPalette.svelte';
   import Toast from './lib/components/Toast.svelte';
+  import UpdateNotice from './lib/components/UpdateNotice.svelte';
+  import { updates } from './lib/stores/updateStore.svelte';
   import SettingsDialog from './lib/components/SettingsDialog.svelte';
   import { initProviderSetup } from './lib/ai/providerSettings';
   import ActivityPage from './lib/components/ActivityPage.svelte';
@@ -127,6 +129,13 @@
     if (!isInTauri() || isSearchWindow()) return;
     const guard = installCloseGuard();
     return () => void guard.then((un) => un());
+  });
+
+  // FER-609: update notice (main window only; the backend answers "not available" without a key).
+  onMount(() => {
+    if (!isInTauri() || isSearchWindow()) return;
+    const started = updates.start();
+    return () => void started.then((un) => un());
   });
 
   // FER-591: OS drag-drop onto the window (files from other apps and Ferrum's own native drag).
@@ -270,6 +279,7 @@
     <CustomColumnsDialog />
     <CommandPalette />
     <Toast />
+    <UpdateNotice />
     {#if ui.activityOpen}
       <ActivityPage onclose={() => (ui.activityOpen = false)} />
     {/if}

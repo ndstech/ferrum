@@ -179,6 +179,8 @@ class UiState {
   addressOwnRow: boolean = $state(false);
   /** FER-608: large picture of an image or a video frame after the pointer rests on it (off by default). */
   hoverPreview: boolean = $state(false);
+  /** FER-609: daily look for a signed update; does nothing in a build without an update key. */
+  checkForUpdates: boolean = $state(true);
   /** FER-477a: folder sizes from the FerrumIndexer (High performance mode only). */
   indexerFolderSizes: boolean = $state(false);
   /** FER-477b: sync may skip content reads the indexer journal proves unnecessary (opt-in). */
