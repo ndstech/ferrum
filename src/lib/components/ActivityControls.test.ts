@@ -82,8 +82,8 @@ describe('privacy controls', () => {
     render(ActivityPrivacyControls);
     await fireEvent.click(screen.getByRole('button', { name: 'Delete all activity history' }));
     const dialog = await screen.findByRole('alertdialog');
-    await waitFor(() => expect(dialog.textContent).toContain('4'));
-    expect(dialog.textContent).toContain('11');
+    await waitFor(() => expect(dialog.textContent).toContain('Items: 4'));
+    expect(dialog.textContent).toContain('visits: 11');
     expect(dialog.textContent).toContain('Favorites (2)');
     expect(ipc.activityClear).not.toHaveBeenCalled();
 
