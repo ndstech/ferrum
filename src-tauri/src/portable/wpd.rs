@@ -8,7 +8,7 @@
 use super::worker::{Beat, Worker};
 use super::{
     Listing, MAX_DEVICES, MAX_ID_UNITS, MAX_ITEMS, PortError, PortableBackend, ROOT_OBJECT,
-    RawDevice, RawObject, ReadStream, WriteStream, retry_busy,
+    RawDevice, RawObject, ReadStream, WriteStream, counts_as_gap,
 };
 use crate::ops::CancelToken;
 use std::collections::HashMap;
@@ -246,6 +246,18 @@ impl DeviceState {
 
     fn writable(&mut self) -> Result<&Open, PortError> {
         self.open()?;
+        // The phone may allow writing by now (unlocked, "file transfer" chosen). Not while a
+        // stream is open: closing the old connection would break it.
+        if self.read_only && self.streams.is_empty() {
+            let Ok(full) = self.connect(None) else {
+                return Err(PortError::ReadOnly);
+            };
+            self.open = Some(full);
+            self.read_only = false;
+            self.resets.fetch_add(1, Ordering::SeqCst);
+            // Ids read over the old connection are not used on the new one.
+            return Err(PortError::Reset);
+        }
         if self.read_only {
             return Err(PortError::ReadOnly);
         }
@@ -253,12 +265,23 @@ impl DeviceState {
     }
 
     /// Drop the connection after a disconnect, so that a later call opens it again.
+    /// NOT_READY at a listing: that connection may stay so, so the next call opens a new one.
+    fn reopen_if_not_ready<T>(&mut self, result: &Result<T, PortError>) {
+        if matches!(result, Err(PortError::Unavailable(0x8007_0015))) && self.streams.is_empty() {
+            self.disconnect();
+        }
+    }
+
+    fn disconnect(&mut self) {
+        self.streams.clear();
+        if self.open.take().is_some() {
+            self.resets.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
     fn check<T>(&mut self, result: Result<T, PortError>) -> Result<T, PortError> {
         if matches!(result, Err(PortError::Disconnected)) {
-            self.streams.clear();
-            if self.open.take().is_some() {
-                self.resets.fetch_add(1, Ordering::SeqCst);
-            }
+            self.disconnect();
         }
         result
     }
@@ -365,57 +388,56 @@ fn list(
     let open = state.open()?;
     let parent_id = wide(parent);
     beat.allow(FIRST_PAGE_IDLE);
-    let found = retry_busy(cancel, || {
-        // SAFETY: NUL-terminated id that outlives the call; no filter.
-        unsafe {
-            open.content.EnumObjects(
-                0,
-                PCWSTR(parent_id.as_ptr()),
-                None::<&IPortableDeviceValues>,
-            )
-        }
-        .map_err(map_err)
-    })?;
+    // Busy ends the listing at once: the retry waits on the caller's thread, not on this one.
+    // SAFETY: NUL-terminated id that outlives the call; no filter.
+    let found = unsafe {
+        open.content.EnumObjects(
+            0,
+            PCWSTR(parent_id.as_ptr()),
+            None::<&IPortableDeviceValues>,
+        )
+    }
+    .map_err(map_err)?;
     let mut out = Listing::default();
+    let mut examined = 0;
     // One page at a time, so a listing can be cancelled and shows progress.
     loop {
         if cancel.is_cancelled() {
             return Err(PortError::Cancelled);
         }
-        let (hr, ids) = retry_busy(cancel, || {
-            let mut page = [PWSTR::null(); 32];
-            let mut fetched = 0u32;
-            // SAFETY: the array and the counter are valid; at most its length is filled.
-            let hr = unsafe { found.Next(&mut page, &mut fetched) };
-            let mut ids: Vec<String> = page.into_iter().map(take_string).collect();
-            ids.truncate(fetched as usize);
-            if hr.is_err() {
-                return Err(map_hresult(hr));
-            }
-            Ok((hr, ids))
-        })?;
+        let mut page = [PWSTR::null(); 32];
+        let mut fetched = 0u32;
+        // SAFETY: the array and the counter are valid; at most its length is filled.
+        let hr = unsafe { found.Next(&mut page, &mut fetched) };
+        let mut ids: Vec<String> = page.into_iter().map(take_string).collect();
+        ids.truncate(fetched as usize);
+        if hr.is_err() {
+            return Err(map_hresult(hr));
+        }
         beat.tick();
         let fetched = ids.len();
         for id in ids {
             if cancel.is_cancelled() {
                 return Err(PortError::Cancelled);
             }
-            if out.objects.len() >= MAX_ITEMS {
+            // Unreadable ids count towards the cap too.
+            if examined >= MAX_ITEMS {
                 out.truncated = true;
                 break;
             }
             if id.is_empty() || id.len() > MAX_ID_UNITS {
+                examined += 1;
                 out.skipped += 1;
                 continue;
             }
-            match retry_busy(cancel, || {
-                describe(open, &wanted, id.clone(), parent == ROOT_OBJECT)
-            }) {
+            examined += 1;
+            match describe(open, &wanted, id, parent == ROOT_OBJECT) {
                 Ok(Some(object)) => out.objects.push(object),
                 Ok(None) => {}
-                Err(PortError::Disconnected) => return Err(PortError::Disconnected),
+                Err(e @ (PortError::Disconnected | PortError::Busy)) => return Err(e),
                 // One unreadable object does not hide the rest, but it is counted.
-                Err(_) => out.skipped += 1,
+                Err(e) if counts_as_gap(&e) => out.skipped += 1,
+                Err(_) => {}
             }
             beat.tick();
         }
@@ -520,15 +542,22 @@ impl WpdBackend {
         Ok(worker)
     }
 
-    fn device(&self, pnp: &str) -> Result<Device, PortError> {
-        let mut map = self.devices.lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(worker) = map.get(pnp) {
-            if !worker.is_dead() {
-                return Ok(worker.clone());
-            }
-            self.may_replace()?;
+    /// Drop a worker that was given up. Done when the generation is read, so that the reset is
+    /// seen BEFORE the call that opens the new connection, not as a failure of that call.
+    fn reap(&self, map: &mut HashMap<String, Device>, pnp: &str) {
+        if map.get(pnp).is_some_and(|w| w.is_dead()) {
+            map.remove(pnp);
             self.resets(pnp).fetch_add(1, Ordering::SeqCst);
         }
+    }
+
+    fn device(&self, pnp: &str) -> Result<Device, PortError> {
+        let mut map = self.devices.lock().unwrap_or_else(|p| p.into_inner());
+        self.reap(&mut map, pnp);
+        if let Some(worker) = map.get(pnp) {
+            return Ok(worker.clone());
+        }
+        self.may_replace()?;
         let id = pnp.to_string();
         let resets = self.resets(pnp);
         let count = self.abandoned.clone();
@@ -571,6 +600,7 @@ impl PortableBackend for WpdBackend {
         let token = cancel.clone();
         self.device(device)?.call(IDLE, cancel, move |state, beat| {
             let result = list(state, &parent, &token, beat);
+            state.reopen_if_not_ready(&result);
             state.check(result)
         })
     }
@@ -591,7 +621,7 @@ impl PortableBackend for WpdBackend {
                 let mut optimal = 0u32;
                 let mut stream: Option<IStream> = None;
                 // SAFETY: NUL-terminated id, valid out parameters.
-                retry_busy(&token, || unsafe {
+                unsafe {
                     let resources = open.content.Transfer().map_err(map_err)?;
                     resources
                         .GetStream(
@@ -601,8 +631,8 @@ impl PortableBackend for WpdBackend {
                             &mut optimal,
                             &mut stream,
                         )
-                        .map_err(map_err)
-                })?;
+                        .map_err(map_err)?;
+                }
                 let stream = stream.ok_or(PortError::Unsupported)?;
                 if token.is_cancelled() {
                     return Err(PortError::Cancelled);
@@ -703,6 +733,7 @@ impl PortableBackend for WpdBackend {
     }
 
     fn generation(&self, device: &str) -> u64 {
+        self.reap(&mut lock(&self.devices), device);
         self.resets(device).load(Ordering::SeqCst) as u64
     }
 

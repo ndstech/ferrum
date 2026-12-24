@@ -212,3 +212,32 @@ describe('incomplete listings and cancelling (H2, L6)', () => {
     expect(invoke).toHaveBeenCalledWith('portable_cancel', { requestId: plan[1].requestId });
   });
 });
+
+describe('whether the whole device folder is copied (N2a)', () => {
+  it('says so only for marked rows that cover the folder', async () => {
+    await portableList(DIR);
+    ui.activePane = 0;
+    const rows = [PHOTO, ZIP].map((path) => ({
+      name: path,
+      path,
+      isDir: false,
+      size: 1,
+      modifiedMs: 0,
+    }));
+    for (const [marked, paths, whole] of [
+      [[PHOTO, ZIP], [PHOTO, ZIP], true],
+      [[PHOTO], [PHOTO], false],
+      [[], [PHOTO], false],
+    ] as const) {
+      const off = registerPane(0, {
+        ...pane(DIR, true),
+        markedPaths: () => [...marked],
+        visibleEntries: () => rows,
+      });
+      dialogs.close();
+      await dialogs.beginTransferTo('copy', [...paths], 'C:\\t');
+      expect(dialogs.current, String(marked)).toMatchObject({ wholeFolder: whole });
+      off();
+    }
+  });
+});

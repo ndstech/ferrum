@@ -5,8 +5,9 @@
 //! size mismatch and a full disk remove the temporary file. Each destination passes the same
 //! gates as a normal copy target.
 //!
-//! To device: nothing is overwritten (Skip or Keep both). A cancelled or failed transfer cancels
-//! the stream and removes the object it left behind.
+//! To device: nothing is overwritten (Skip or Keep both) and nothing is ever deleted. A
+//! cancelled or failed transfer cancels the stream; an object of that name still there afterwards
+//! is only named to the user.
 
 use super::{
     Folder, MAX_DEPTH, Node, PortError, Portable, ROOT_OBJECT, Rows, WriteStream,
@@ -33,6 +34,10 @@ pub struct Outcome {
     pub skipped: u64,
     pub failures: Vec<OperationFailure>,
     pub cancelled: bool,
+    /// Objects that may be left on the device; reported after the errors that caused them.
+    notes: Vec<OperationFailure>,
+    /// Time spent looking for them.
+    checked: std::time::Duration,
 }
 
 impl Outcome {
@@ -54,7 +59,10 @@ fn cancelled() -> FsError {
 
 /// Errors after which nothing else of the job can work.
 fn fatal(e: &FsError) -> bool {
-    e.code == ErrorCode::Cancelled || e.message == super::DISCONNECTED || e.message == super::RESET
+    e.code == ErrorCode::Cancelled
+        || e.message == super::FULL
+        || e.message == super::DISCONNECTED
+        || e.message == super::RESET
 }
 
 /// Longest path Explorer and most programs can use.
@@ -121,7 +129,15 @@ pub struct Walked {
 }
 
 /// The subtrees of the rows the webview chose (opaque ids of earlier listings).
-pub fn walk(portable: &Portable, ids: &[String], cancel: &CancelToken) -> Result<Walked, FsError> {
+///
+/// `whole_folder`: the rows are everything the folder shows (select all), so what its listing lost
+/// is missing from the copy. Chosen single rows are complete by themselves.
+pub fn walk(
+    portable: &Portable,
+    ids: &[String],
+    whole_folder: bool,
+    cancel: &CancelToken,
+) -> Result<Walked, FsError> {
     let mut walked = Walked::default();
     let mut seen = HashSet::new();
     let mut count = 0;
@@ -134,18 +150,22 @@ pub fn walk(portable: &Portable, ids: &[String], cancel: &CancelToken) -> Result
         if !taken.insert(names::key(&node.name)) {
             continue;
         }
+        let folder = portable.path_of(&node.device, &node.parent);
         // The folder the chosen rows came from may itself be incomplete.
-        if let Some((skipped, truncated)) = portable.listing_gap(&node.device, &node.parent)
+        if whole_folder
+            && let Some((skipped, truncated)) = portable.listing_gap(&node.device, &node.parent)
             && seen.insert(format!("\0{}", node.parent))
         {
             walked.failures.push(OperationFailure {
-                path: "Source folder".to_string(),
+                path: folder.clone(),
                 message: incomplete_message(skipped, truncated),
             });
         }
+        let path = location::join(&folder, &node.name);
         if let Some(tree) = walk_node(
             portable,
             node,
+            path,
             0,
             &mut seen,
             &mut count,
@@ -158,9 +178,11 @@ pub fn walk(portable: &Portable, ids: &[String], cancel: &CancelToken) -> Result
     Ok(walked)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk_node(
     portable: &Portable,
     node: Node,
+    path: String,
     depth: usize,
     seen: &mut HashSet<String>,
     count: &mut usize,
@@ -173,7 +195,7 @@ fn walk_node(
     // A hostile device may answer with a cycle.
     if depth > MAX_DEPTH || !seen.insert(node.object.clone()) {
         walked.failures.push(OperationFailure {
-            path: node.name,
+            path,
             message: "Folder is nested too deeply or contains itself".to_string(),
         });
         return Ok(None);
@@ -189,14 +211,22 @@ fn walk_node(
             Ok(rows) => {
                 if rows.incomplete() {
                     walked.failures.push(OperationFailure {
-                        path: node.name.clone(),
+                        path: path.clone(),
                         message: incomplete_message(rows.skipped, rows.truncated),
                     });
                 }
                 for child in rows.nodes {
-                    if let Some(tree) =
-                        walk_node(portable, child, depth + 1, seen, count, walked, cancel)?
-                    {
+                    let inside = location::join(&path, &child.name);
+                    if let Some(tree) = walk_node(
+                        portable,
+                        child,
+                        inside,
+                        depth + 1,
+                        seen,
+                        count,
+                        walked,
+                        cancel,
+                    )? {
                         children.push(tree);
                     }
                 }
@@ -205,7 +235,7 @@ fn walk_node(
                 return Err(e.into());
             }
             Err(e) => walked.failures.push(OperationFailure {
-                path: node.name.clone(),
+                path,
                 message: FsError::from(e).message,
             }),
         }
@@ -527,13 +557,14 @@ fn tree_from_device(
 pub fn copy_from_device(
     portable: &Portable,
     ids: &[String],
+    whole_folder: bool,
     target: &Path,
     policy: ConflictPolicy,
     cancel: &CancelToken,
     report: &dyn Fn(OperationProgress),
 ) -> Outcome {
     let mut outcome = Outcome::default();
-    let walked = match walk(portable, ids, cancel) {
+    let walked = match walk(portable, ids, whole_folder, cancel) {
         Ok(walked) => walked,
         Err(e) => {
             outcome.cancelled = cancel.is_cancelled();
@@ -862,6 +893,10 @@ pub fn plan_to(
     Ok(plan)
 }
 
+/// Time one copy may spend looking for leftovers, however many of its uploads fail.
+const CHECK_BUDGET: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(test) { 500 } else { 5_000 });
+
 /// After a failed transfer, say so when an object of that name is on the device now. Nothing on
 /// a device is ever deleted: cancelling the stream is what drops an unfinished object.
 fn leftover_note(
@@ -870,19 +905,36 @@ fn leftover_note(
     parent: &str,
     name: &str,
     have: &Existing,
+    checked: &mut std::time::Duration,
 ) -> Option<String> {
-    let listing = portable
-        .backend()
-        .list(&folder.pnp, parent, &CancelToken::default());
+    let unknown = || {
+        Some(format!(
+            "The device could not be checked: \"{name}\" may be incomplete there"
+        ))
+    };
+    let Some(left) = CHECK_BUDGET.checked_sub(*checked).filter(|t| !t.is_zero()) else {
+        return unknown();
+    };
+    // A token of its own (the job's may be cancelled already), cancelled when time is up.
+    let token = CancelToken::default();
+    let (done, waiting) = std::sync::mpsc::channel::<()>();
+    let timer = token.clone();
+    std::thread::spawn(move || {
+        if waiting.recv_timeout(left) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            timer.cancel();
+        }
+    });
+    let started = std::time::Instant::now();
+    let listing = portable.backend().list(&folder.pnp, parent, &token);
+    *checked += started.elapsed();
+    drop(done);
     match listing {
         Ok(now) => now
             .objects
             .iter()
             .any(|o| !o.is_dir && o.name == name && !have.ids.contains(&o.id))
             .then(|| format!("\"{name}\" is on the device and may be incomplete; check it there")),
-        Err(_) => Some(format!(
-            "The device could not be checked: \"{name}\" may be incomplete there"
-        )),
+        Err(_) => unknown(),
     }
 }
 
@@ -931,8 +983,13 @@ fn file_to_device(
     progress.current = item.path.to_string_lossy().into_owned();
     portable.check(&folder.device, folder.generation)?;
     let note = |outcome: &mut Outcome| {
-        if let Some(text) = leftover_note(portable, folder, parent, name, have) {
-            outcome.fail(item.path.to_string_lossy().into_owned(), text);
+        if let Some(text) =
+            leftover_note(portable, folder, parent, name, have, &mut outcome.checked)
+        {
+            outcome.notes.push(OperationFailure {
+                path: item.path.to_string_lossy().into_owned(),
+                message: text,
+            });
         }
     };
     let mut stream = match portable
@@ -1094,5 +1151,8 @@ pub fn copy_to_device(
             outcome.fail(target_path, e.message);
         }
     }
+    // The errors first: an unplug must read as one.
+    let notes = std::mem::take(&mut outcome.notes);
+    outcome.failures.extend(notes);
     outcome
 }

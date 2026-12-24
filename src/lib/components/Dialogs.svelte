@@ -462,16 +462,21 @@
     return 'portable' in d ? (d.portable as 'toDisk' | 'toDevice' | undefined) : undefined;
   }
 
+  function wholeFolderOf(d: object): boolean {
+    return 'wholeFolder' in d && d.wholeFolder === true;
+  }
+
   async function submitCopy(
     kind: 'copy' | 'move',
     paths: string[],
     target: string,
     clipboardSequence?: number,
     portable?: 'toDisk' | 'toDevice',
+    wholeFolder = false,
   ) {
     busy = true;
     try {
-      if (portable === 'toDisk') await portableCopyFrom(paths, target, policy);
+      if (portable === 'toDisk') await portableCopyFrom(paths, target, policy, wholeFolder);
       else if (portable === 'toDevice') {
         const opId = await portableCopyTo(paths, target, policy);
         // A device folder has no watcher: list it again when the copy ends.
@@ -727,7 +732,14 @@
         modalEl?.querySelector<HTMLElement>('input[name="policy"]:checked')?.focus();
         return;
       }
-      void submitCopy(d.kind, d.paths, d.target, d.clipboardSequence, portableOf(d));
+      void submitCopy(
+        d.kind,
+        d.paths,
+        d.target,
+        d.clipboardSequence,
+        portableOf(d),
+        wholeFolderOf(d),
+      );
     } else if (d?.kind === 'multipart') {
       if (d.info.kind === 'notFirst' && d.info.firstExists) dialogs.openFirstPart();
       else dialogs.close();
@@ -742,7 +754,8 @@
   <!-- svelte-ignore a11y_no_static_element_interactions -->
   <div
     class="scrim"
-    onmousedown={() => !busy && d.kind !== 'archiveProgress' && dialogs.close()}
+    onmousedown={() =>
+      !busy && d.kind !== 'archiveProgress' && d.kind !== 'deviceBusy' && dialogs.close()}
   ></div>
   <div
     class="modal"
@@ -1205,7 +1218,8 @@
       </div>
     {:else if d.kind === 'deviceBusy'}
       <div class="actions">
-        <button class="primary" data-autofocus onclick={() => dialogs.close()}>Cancel</button>
+        <!-- Not focused on open: a stray Enter or Space must not cancel. -->
+        <button class="primary" onclick={() => dialogs.close()}>Cancel</button>
       </div>
     {:else if d.kind !== 'error' && d.kind !== 'testReport'}
       <div class="actions">
@@ -1281,7 +1295,14 @@
           <button
             class="primary"
             onclick={() =>
-              void submitCopy(d.kind, d.paths, d.target, d.clipboardSequence, portableOf(d))}
+              void submitCopy(
+                d.kind,
+                d.paths,
+                d.target,
+                d.clipboardSequence,
+                portableOf(d),
+                wholeFolderOf(d),
+              )}
             disabled={busy || (d.conflicts.length > 0 && policy === 'ask')}
           >
             <Mnemonic label={d.kind === 'copy' ? '&Copy' : '&Move'} />

@@ -186,7 +186,8 @@ pub async fn portable_plan_copy_from(
     let portable = Arc::clone(&portable);
     cancellable(request_id, move |cancel| {
         disk_target(&target_dir)?;
-        let walked = transfer::walk(&portable, &ids, cancel)?;
+        // Conflicts and totals do not depend on what the listing lost.
+        let walked = transfer::walk(&portable, &ids, false, cancel)?;
         Ok(transfer::plan_from(&walked, Path::new(&target_dir)))
     })
     .await
@@ -258,6 +259,7 @@ pub fn portable_enqueue_copy_from(
     ids: Vec<String>,
     target_dir: String,
     policy: String,
+    whole_folder: bool,
     portable: State<'_, Arc<Portable>>,
     queue: State<'_, Arc<OperationQueue>>,
 ) -> Result<OperationId, FsError> {
@@ -273,6 +275,7 @@ pub fn portable_enqueue_copy_from(
             let outcome = transfer::copy_from_device(
                 &portable,
                 &ids,
+                whole_folder,
                 Path::new(&target_dir),
                 policy,
                 cancel,

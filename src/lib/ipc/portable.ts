@@ -152,8 +152,19 @@ export const portablePlanCopyFrom = (paths: string[], targetDir: string, request
 export const portablePlanCopyTo = (sources: string[], target: string, requestId: string) =>
   call<CopyPlanDto>('portable_plan_copy_to', { sources, target, requestId });
 
-export const portableCopyFrom = (paths: string[], targetDir: string, policy: string) =>
-  call<string>('portable_enqueue_copy_from', { ids: portableIds(paths), targetDir, policy });
+/** `wholeFolder`: the paths are everything the folder shows, see the backend's `walk`. */
+export const portableCopyFrom = (
+  paths: string[],
+  targetDir: string,
+  policy: string,
+  wholeFolder: boolean,
+) =>
+  call<string>('portable_enqueue_copy_from', {
+    ids: portableIds(paths),
+    targetDir,
+    policy,
+    wholeFolder,
+  });
 
 export const portableCopyTo = (sources: string[], target: string, policy: string) =>
   call<string>('portable_enqueue_copy_to', { sources, target, policy });

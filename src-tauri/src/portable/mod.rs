@@ -85,7 +85,8 @@ pub fn map_hresult(code: u32) -> PortError {
     // OPERATION_ABORTED, CANCELLED: by the driver. Our own cancel is seen on the token.
     } else if is(&[995, 1223]) {
         PortError::Aborted(code)
-    } else if is(&[2, 3, 1168]) {
+    // 0x80042009: the MTP "invalid object handle" answer, an object that is gone.
+    } else if is(&[2, 3, 1168]) || code == 0x8004_2009 {
         PortError::NotFound
     } else if is(&[170]) {
         PortError::Busy
@@ -102,7 +103,16 @@ pub fn map_hresult(code: u32) -> PortError {
     }
 }
 
-/// A busy device usually answers a moment later.
+/// Whether an object whose properties could not be read is missing from a listing. One that
+/// vanished since it was enumerated is not.
+pub fn counts_as_gap(error: &PortError) -> bool {
+    !matches!(error, PortError::NotFound)
+}
+
+/// Text of [`PortError::Full`]; it ends a running upload.
+pub const FULL: &str = "The device storage is full";
+
+/// A busy device usually answers a moment later. Sleeps, so never called on a device thread.
 pub fn retry_busy<T>(
     cancel: &CancelToken,
     mut attempt: impl FnMut() -> Result<T, PortError>,
@@ -136,7 +146,7 @@ impl From<PortError> for FsError {
                 ErrorCode::PermissionDenied,
                 "The device refused access. Unlock it and allow file transfer.".to_string(),
             ),
-            PortError::Full => (ErrorCode::Io, "The device storage is full".to_string()),
+            PortError::Full => (ErrorCode::Io, FULL.to_string()),
             PortError::Unsupported => (
                 ErrorCode::Unsupported,
                 "The device does not support this".to_string(),
@@ -466,6 +476,30 @@ impl Portable {
                 &id
             });
         }
+    }
+
+    /// The `mtp:` path of a registered folder object, for messages.
+    pub fn path_of(&self, token: &str, object: &str) -> String {
+        let registry = self.registry();
+        let mut names = Vec::new();
+        let mut at = object;
+        while at != ROOT_OBJECT && names.len() <= MAX_DEPTH {
+            let Some(node) = registry
+                .nodes
+                .values()
+                .find(|n| n.device == token && n.object == at)
+            else {
+                break;
+            };
+            names.push(node.name.as_str());
+            at = &node.parent;
+        }
+        names
+            .iter()
+            .rev()
+            .fold(location::root_of(token), |path, name| {
+                location::join(&path, name)
+            })
     }
 
     pub fn node(&self, id: &str) -> Option<Node> {

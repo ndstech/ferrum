@@ -177,6 +177,8 @@ export type Dialog =
       clipboardSequence?: number;
       /** FER-605: a copy from or to a portable device (copy only, never a move). */
       portable?: 'toDisk' | 'toDevice';
+      /** FER-605: every row the device folder shows is marked (select all). */
+      wholeFolder?: boolean;
     }
   /** FER-605: the device is being read (planning a copy, fetching a file to open). */
   | { kind: 'deviceBusy'; title: string; requestId: string }
@@ -328,6 +330,16 @@ function settleDelete(d: Dialog | null): void {
   } catch {
     // A hook is a notification; it must not break dialog handling.
   }
+}
+
+/** The paths are all rows of the active pane, marked (not just the row under the cursor). */
+function allMarked(paths: string[]): boolean {
+  const pane = activePane();
+  const marked = new Set(pane?.markedPaths?.() ?? []);
+  const shown = pane?.visibleEntries?.() ?? [];
+  return (
+    shown.length > 0 && shown.every((e) => marked.has(e.path)) && paths.every((p) => marked.has(p))
+  );
 }
 
 class DialogStore {
@@ -845,6 +857,7 @@ class DialogStore {
           totalBytes: plan.totalBytes,
           conflicts: plan.conflicts,
           portable: toDevice ? 'toDevice' : 'toDisk',
+          wholeFolder: !toDevice && allMarked(paths),
         });
       } catch (e) {
         refuse(e instanceof FsError ? e.message : String(e));

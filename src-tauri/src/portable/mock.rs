@@ -2,7 +2,7 @@
 
 use super::{
     Listing, PortError, PortableBackend, ROOT_OBJECT, RawDevice, RawObject, ReadStream,
-    WriteStream, map_hresult,
+    WriteStream, counts_as_gap, map_hresult,
 };
 use crate::ops::CancelToken;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -30,6 +30,8 @@ pub struct Faults {
     pub unplug: bool,
     pub cancel: Option<CancelToken>,
     pub fail: Option<PortError>,
+    /// The connection is reset (once).
+    pub reset: bool,
 }
 
 #[derive(Default)]
@@ -43,6 +45,12 @@ pub struct State {
     pub keeps_partial: bool,
     /// Objects whose properties cannot be read: left out of listings and counted.
     pub unreadable: Vec<String>,
+    /// Objects enumerated but gone when their properties are read.
+    pub vanished: Vec<String>,
+    /// Unreadable objects can be read again after the next listing.
+    pub recovers: bool,
+    /// Once a transfer fault has fired, listings take this long (or until cancelled).
+    pub slow_after_fault: Option<std::time::Duration>,
     /// Listings are cut off after this many entries.
     pub cut_at: Option<usize>,
     /// Object name -> Win32 code its transfers fail with, the device staying present.
@@ -51,6 +59,7 @@ pub struct State {
     pub busy: u32,
     /// Connection resets, as the backend would report them.
     pub generation: u64,
+    faulted: bool,
     next: u32,
 }
 
@@ -116,6 +125,12 @@ impl State {
         if self.moved < self.faults.after_bytes {
             return Ok(());
         }
+        if self.slow_after_fault.is_some() {
+            self.faulted = true;
+        }
+        if std::mem::take(&mut self.faults.reset) {
+            self.generation += 1;
+        }
         if self.faults.unplug {
             self.plugged = false;
         }
@@ -171,6 +186,18 @@ impl PortableBackend for Mock {
         if cancel.is_cancelled() {
             return Err(PortError::Cancelled);
         }
+        if let Some(delay) = {
+            let state = self.lock();
+            state.slow_after_fault.filter(|_| state.faulted)
+        } {
+            let started = std::time::Instant::now();
+            while started.elapsed() < delay {
+                if cancel.is_cancelled() {
+                    return Err(PortError::Cancelled);
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+        }
         let mut state = self.lock();
         state.online()?;
         if state.busy > 0 {
@@ -181,8 +208,13 @@ impl PortableBackend for Mock {
         let skipped = children()
             .filter(|o| state.unreadable.contains(&o.id))
             .count() as u64;
+        let gone = map_hresult(0x8004_2009);
+        let skipped = skipped
+            + children()
+                .filter(|o| state.vanished.contains(&o.id) && counts_as_gap(&gone))
+                .count() as u64;
         let mut objects: Vec<RawObject> = children()
-            .filter(|o| !state.unreadable.contains(&o.id))
+            .filter(|o| !state.unreadable.contains(&o.id) && !state.vanished.contains(&o.id))
             .map(|o| RawObject {
                 id: o.id.clone(),
                 name: o.name.clone(),
@@ -191,6 +223,9 @@ impl PortableBackend for Mock {
                 modified_ms: o.modified_ms,
             })
             .collect();
+        if std::mem::take(&mut state.recovers) {
+            state.unreadable.clear();
+        }
         let cut = state.cut_at.filter(|n| *n < objects.len());
         if let Some(n) = cut {
             objects.truncate(n);

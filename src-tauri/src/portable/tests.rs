@@ -39,7 +39,7 @@ fn pull(
     policy: ConflictPolicy,
     cancel: &CancelToken,
 ) -> Outcome {
-    transfer::copy_from_device(portable, ids, target, policy, cancel, &|_| {})
+    transfer::copy_from_device(portable, ids, false, target, policy, cancel, &|_| {})
 }
 
 fn push(
@@ -250,7 +250,7 @@ fn a_folder_cycle_ends() {
         s.objects.push(again);
     }
     let id = id_of(&portable, &folder, "a");
-    let walked = transfer::walk(&portable, &[id], &never()).unwrap();
+    let walked = transfer::walk(&portable, &[id], false, &never()).unwrap();
     assert!(!walked.failures.is_empty());
 }
 
@@ -279,6 +279,7 @@ fn folders_copy_to_disk_and_stay_inside_the_target() {
         let o = transfer::copy_from_device(
             &portable,
             &ids,
+            false,
             &inner,
             ConflictPolicy::Ask,
             &never(),
@@ -385,7 +386,7 @@ fn conflicts_follow_the_policy() {
     for (policy, expected) in cases {
         let (_mock, portable, _, ids, target) = one_file(b"new");
         std::fs::write(target.path().join("file.bin"), b"old").unwrap();
-        let walked = transfer::walk(&portable, &ids, &never()).unwrap();
+        let walked = transfer::walk(&portable, &ids, false, &never()).unwrap();
         assert_eq!(
             transfer::plan_from(&walked, target.path()).conflicts.len(),
             1
@@ -596,11 +597,11 @@ fn cancel_and_unplug_leave_no_object_on_the_device() {
                 assert!(outcome.cancelled);
                 assert!(outcome.failures.is_empty());
             }
-            1 => assert!(
-                outcome.failures.iter().any(|f| f.message == DISCONNECTED),
-                "{:?}",
-                outcome.failures
-            ),
+            // N5: the cause first, the note about the object after it.
+            1 => {
+                assert_eq!(outcome.failures[0].message, DISCONNECTED);
+                assert!(outcome.failures[1].message.contains("could not be checked"));
+            }
             _ => assert_eq!(outcome.failures[0].message, "The device storage is full"),
         }
         // Cancelling the stream drops the object; an unplugged device cannot.
@@ -655,6 +656,7 @@ fn a_file_that_was_already_there_survives_a_failed_copy() {
     let (mock, storage, portable, folder) = setup();
     let old = mock.lock().add(&storage, "photo.jpg", Some(b"old"));
     mock.lock().unreadable.push(old.clone());
+    mock.lock().recovers = true;
     let source = tempfile::tempdir().unwrap();
     let file = source.path().join("photo.jpg");
     std::fs::write(&file, b"new content").unwrap();
@@ -691,20 +693,23 @@ fn an_incomplete_listing_is_never_a_complete_copy_or_a_target() {
         );
 
         let target = tempfile::tempdir().unwrap();
-        // The folder as a whole, and a row chosen inside it.
-        for ids in [
-            vec![id_of(&portable, &folder, "album")],
-            vec![id_of(&portable, &inside, "a.txt")],
+        // The folder itself, all of its rows (select all), and one chosen row.
+        for (ids, whole, failures) in [
+            (vec![id_of(&portable, &folder, "album")], false, 1),
+            (vec![id_of(&portable, &inside, "a.txt")], true, 1),
+            (vec![id_of(&portable, &inside, "a.txt")], false, 0),
         ] {
-            let outcome = pull(
+            let outcome = transfer::copy_from_device(
                 &portable,
                 &ids,
+                whole,
                 target.path(),
                 ConflictPolicy::Skip,
                 &never(),
+                &|_| {},
             );
-            assert_eq!(outcome.failures.len(), 1, "case {case}");
-            assert!(commands::finish(outcome, &|_| {}).is_err());
+            assert_eq!(outcome.failures.len(), failures, "case {case} {whole}");
+            assert_eq!(commands::finish(outcome, &|_| {}).is_err(), failures > 0);
         }
 
         let source = tempfile::tempdir().unwrap();
@@ -837,16 +842,137 @@ fn reused_object_ids_are_never_used() {
 #[test]
 fn a_reset_during_a_copy_stops_it() {
     let (mock, storage, portable, folder) = setup();
+    for name in ["a.txt", "b.txt"] {
+        mock.lock().add(&storage, name, Some(b"0123456789"));
+    }
+    let ids = [
+        id_of(&portable, &folder, "a.txt"),
+        id_of(&portable, &folder, "b.txt"),
+    ];
+    {
+        let mut s = mock.lock();
+        s.faults.after_bytes = 4;
+        s.faults.reset = true;
+    }
+    let target = tempfile::tempdir().unwrap();
+    let outcome = pull(
+        &portable,
+        &ids,
+        target.path(),
+        ConflictPolicy::Ask,
+        &never(),
+    );
+    assert_eq!(outcome.failures.len(), 1);
+    assert_eq!(outcome.failures[0].message, RESET);
+    assert_eq!(files(target.path()).len(), 1);
+
+    // Towards the device: the second file is not created under the old folder id.
+    let folder_ids = transfer::device_target(&portable, &folder, &never()).unwrap();
     let source = tempfile::tempdir().unwrap();
-    std::fs::write(source.path().join("a.txt"), b"a").unwrap();
-    let target = location::parse(&folder).unwrap();
-    let resolved = transfer::device_target(&portable, &folder, &never()).unwrap();
-    mock.lock().generation += 1;
+    let (c, d) = (source.path().join("c.txt"), source.path().join("d.txt"));
+    std::fs::write(&c, b"0123456789").unwrap();
+    std::fs::write(&d, b"0123456789").unwrap();
+    {
+        let mut s = mock.lock();
+        s.moved = 0;
+        s.faults.reset = true;
+    }
+    let outcome = push(&portable, &[&c, &d], &folder, ConflictPolicy::Ask, &never());
+    assert_eq!(outcome.copied_files, 1);
+    assert!(outcome.failures.iter().any(|f| f.message == RESET));
+    assert!(mock.lock().find(&storage, "d.txt").is_none());
     assert_eq!(
-        portable.check(&target.device, resolved.generation),
+        portable.check(&list_token(&folder), folder_ids.generation),
         Err(PortError::Reset)
     );
-    assert!(names_in(&mock.lock(), &storage).is_empty());
+}
+
+// ── N1: folders of the same name ────────────────────────────────────────
+
+#[test]
+fn incomplete_folders_are_reported_by_their_full_path() {
+    let (mock, storage, portable, folder) = setup();
+    for parent in ["p", "q"] {
+        let p = mock.lock().add(&storage, parent, None);
+        let x = mock.lock().add(&p, "x", None);
+        let lost = mock.lock().add(&x, "lost.txt", Some(b"1"));
+        mock.lock().unreadable.push(lost);
+    }
+    let ids = [
+        id_of(&portable, &folder, "p"),
+        id_of(&portable, &folder, "q"),
+    ];
+    let walked = transfer::walk(&portable, &ids, false, &never()).unwrap();
+    let paths: Vec<&str> = walked.failures.iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(paths, [format!(r"{folder}\p\x"), format!(r"{folder}\q\x")]);
+}
+
+// ── N2b: an object that vanished is not a gap ───────────────────────────
+
+#[test]
+fn a_vanished_object_does_not_make_a_folder_incomplete() {
+    assert_eq!(map_hresult(0x8004_2009), PortError::NotFound);
+    let (mock, storage, portable, folder) = setup();
+    mock.lock().add(&storage, "a.txt", Some(b"a"));
+    let gone = mock.lock().add(&storage, "gone.txt", Some(b"g"));
+    mock.lock().vanished.push(gone);
+    let listing = list_entries(&portable, &folder, &never()).unwrap();
+    assert_eq!((listing.entries.len(), listing.skipped), (1, 0));
+    let source = tempfile::tempdir().unwrap();
+    let file = source.path().join("new.txt");
+    std::fs::write(&file, b"n").unwrap();
+    let outcome = push(&portable, &[&file], &folder, ConflictPolicy::Ask, &never());
+    assert_eq!(outcome.copied_files, 1, "{:?}", outcome.failures);
+}
+
+// ── N3, N4: the device thread is never held up ──────────────────────────
+
+#[test]
+fn busy_is_never_slept_out_on_the_device_thread() {
+    assert!(!include_str!("wpd.rs").contains("retry_busy"));
+}
+
+#[test]
+fn looking_for_leftovers_is_bounded_and_a_full_device_stops_the_job() {
+    for full in [false, true] {
+        let (mock, _, portable, folder) = setup();
+        let source = tempfile::tempdir().unwrap();
+        let sources: Vec<_> = ["a", "b", "c"]
+            .iter()
+            .map(|n| {
+                let path = source.path().join(n);
+                std::fs::write(&path, vec![1u8; 10_000]).unwrap();
+                path
+            })
+            .collect();
+        {
+            let mut s = mock.lock();
+            s.faults.after_bytes = 1;
+            s.faults.fail = Some(if full {
+                PortError::Full
+            } else {
+                PortError::Other("refused".to_string())
+            });
+            s.slow_after_fault = Some(Duration::from_secs(30));
+        }
+        let sources: Vec<&Path> = sources.iter().map(|p| p.as_path()).collect();
+        let started = Instant::now();
+        // The listings of the job itself are not slowed: they happen before the first fault.
+        let outcome = push(&portable, &sources, &folder, ConflictPolicy::Ask, &never());
+        assert!(started.elapsed() < Duration::from_secs(10));
+        assert_eq!(outcome.copied_files, 0);
+        let notes = outcome
+            .failures
+            .iter()
+            .filter(|f| f.message.contains("could not be checked"))
+            .count();
+        if full {
+            assert_eq!(outcome.failures[0].message, FULL);
+            assert_eq!(notes, 1, "only the first file was tried");
+        } else {
+            assert_eq!(notes, 3);
+        }
+    }
 }
 
 #[test]
@@ -990,17 +1116,15 @@ fn waiting_behind_a_healthy_job_is_not_a_timeout() {
     let abandoned = Arc::new(AtomicUsize::new(0));
     let device = Arc::new(worker(&abandoned));
     let running = device.clone();
+    // Silent for 800 ms, which its own limit of 5 s allows.
     let long = std::thread::spawn(move || {
-        running.call(Duration::from_millis(400), &never(), |_, beat| {
-            for _ in 0..12 {
-                std::thread::sleep(Duration::from_millis(100));
-                beat.tick();
-            }
+        running.call(Duration::from_secs(5), &never(), |_, _| {
+            std::thread::sleep(Duration::from_millis(800));
             Ok(())
         })
     });
     std::thread::sleep(Duration::from_millis(50));
-    // Queued for over a second behind it, with a far shorter idle limit of its own.
+    // Queued behind it with a far shorter idle limit of its own.
     let queued = device.call(Duration::from_millis(200), &never(), |_, _| Ok(()));
     assert_eq!(queued, Ok(()));
     assert_eq!(long.join().unwrap(), Ok(()));
