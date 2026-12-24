@@ -1416,6 +1416,8 @@ pub async fn archive_create(
 ) -> Result<String, FsError> {
     let dest = request.destination_path.clone();
     check_protected_target(&dest)?;
+    // FER-606: ZIP packing follows the thread count and priority chosen in Settings.
+    remember_copy_defaults(&load_prefs(app.clone()));
     spawn_blocking(move || {
         crate::archive_jobs::run_create(&request, request_id.as_deref(), &mut |ev| {
             let _ = app.emit(crate::archive_jobs::PROGRESS_EVENT, ev);
