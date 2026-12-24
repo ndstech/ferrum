@@ -32,6 +32,8 @@ export interface PaneApi {
   readonly canGoBack?: boolean;
   /** FER-598: the pane shows a read-only virtual view (Recent files and folders): no writes. */
   readonly readOnlyView?: boolean;
+  /** FER-605: the pane lists a portable device: only browsing, copy and open. */
+  readonly devicePane?: boolean;
   /** Operation targets: the marked rows, else the cursor row (FER-492). */
   selectedPaths(): string[];
   /** Only the explicitly marked rows (empty when nothing is marked). */

@@ -4,6 +4,7 @@
   import ThumbImage from './ThumbImage.svelte';
   import { createGrantBatcher, mediaRevoke, newMediaScope } from '../ipc/media';
   import { isInTauri } from '../ipc/tauri';
+  import { isPortablePath } from '../ipc/portable';
   import { onDestroy, untrack } from 'svelte';
   import { SvelteSet } from 'svelte/reactivity';
   import { createSvgThumbQueue, SVG_EXT } from '../ipc/svgThumbs';
@@ -57,7 +58,7 @@
   const IMG_EXT = /\.(png|jpe?g|gif|webp|bmp|ico|tiff?)$/i;
 
   function isThumbable(path: string): boolean {
-    return (IMG_EXT.test(path) || SVG_EXT.test(path)) && isInTauri();
+    return (IMG_EXT.test(path) || SVG_EXT.test(path)) && isInTauri() && !isPortablePath(path);
   }
 
   // FER-593: SVG cells read their bytes inline through one bounded queue per grid (never

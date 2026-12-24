@@ -5,6 +5,7 @@
   import { hotlist } from '../stores/hotlistStore.svelte';
   import { activePane, inactivePane } from '../stores/panesRegistry.svelte';
   import { pathResolve, pathSuggest, type PathSuggestion } from '../ipc/pathSuggest';
+  import { isPortablePath } from '../ipc/portable';
   import {
     completeText,
     highlightPrefix,
@@ -151,6 +152,11 @@
     timer = setTimeout(() => void fetchSuggestions(), DEBOUNCE_MS);
   }
 
+  /** FER-605: relative input cannot start from a device folder. */
+  function diskBase(): string {
+    return isPortablePath(path) ? 'C:\\' : path;
+  }
+
   /** UNC hosts the backend may already treat as known (it never contacts others). */
   function knownUnc(): string[] {
     const paths = [path, activePane()?.path ?? '', inactivePane()?.path ?? ''];
@@ -163,7 +169,7 @@
     const id = ++reqId;
     const typed = text;
     try {
-      const res = await pathSuggest(typed, path, undefined, knownUnc());
+      const res = await pathSuggest(typed, diskBase(), undefined, knownUnc());
       if (id !== reqId || !editing) return;
       items = res.items;
       confirmHost = res.needsConfirm ? (res.host ?? '') : '';
@@ -205,10 +211,16 @@
   async function submit(target?: string) {
     const typed = stripVerbatimPrefix((target ?? text).trim());
     if (!typed || busy) return;
+    // FER-605: a device location is listed by the pane itself, never resolved as a disk path.
+    if (isPortablePath(typed)) {
+      close();
+      onnavigate?.(typed);
+      return;
+    }
     busy = true;
     const id = ++reqId;
     try {
-      const res = await pathResolve(typed, path);
+      const res = await pathResolve(typed, diskBase());
       if (id !== reqId || !editing) return;
       if (res.kind === 'dir' || res.kind === 'archive') {
         close();

@@ -70,6 +70,7 @@
   } from '../stores/archiveFetcher';
   import { isMultipartError } from '../ipc/archiveErrors';
   import { duWorkspace } from '../diskUsage/duWorkspace.svelte';
+  import { isPortablePath, onPortableChanged, portableOpen, withPortable } from '../ipc/portable';
 
   let { paneId }: { paneId: PaneId } = $props();
 
@@ -91,7 +92,7 @@
       )
     : null;
   const store = new PaneStore(
-    archiveFetcher ?? mockFetcher,
+    withPortable(archiveFetcher ?? mockFetcher),
     // Desktop: homePath starts at the real drive root and is replaced by the real home dir in bootTabs.
     // Mock home is browser dev only.
     isInTauri() ? 'C:\\' : mockHome[paneId],
@@ -99,7 +100,7 @@
   // Deliberate successful navigation → activity receipt (best-effort, quiet).
   store.onVisit = (path) => {
     // Gated by pause + this window's private session.
-    activity.recordVisit(path);
+    if (!isPortablePath(path)) activity.recordVisit(path);
   };
 
   /** True when the current path is inside an archive (read-only). */
@@ -129,6 +130,8 @@
   const branchRows = $derived(branchActive ? branch.rows(paneId) : []);
   // FER-598: the Recent files and folders view (read-only; Backspace / Back leaves it).
   const recentActive = $derived(branch.isRecent(paneId));
+  // FER-605: listing a portable device (the Recent view shows disk files).
+  const inDevice = $derived(!recentActive && isPortablePath(store.path));
   // FER-599: the Recent view sorts by last use (newest first) with files and folders mixed; its
   // sort is local and dropped on leaving, so the tab's own sort is never changed or persisted.
   let recentSort = $state(RECENT_DEFAULT_SORT);
@@ -364,6 +367,22 @@
     }
   }
 
+  // FER-605: a device left or arrived: list again, which also reports "Device disconnected".
+  onMount(() => {
+    let off: (() => void) | undefined;
+    let gone = false;
+    void onPortableChanged(() => {
+      if (isPortablePath(store.path)) void store.refresh();
+    }).then((stop) => {
+      if (gone) stop();
+      else off = stop;
+    });
+    return () => {
+      gone = true;
+      off?.();
+    };
+  });
+
   onMount(() => {
     void bootTabs().finally(() => markPaneBooted(paneId));
     // Read-only snapshot source for the AI assistant (FER-160): getters are evaluated per call.
@@ -396,6 +415,9 @@
       },
       get readOnlyView() {
         return recentActive;
+      },
+      get devicePane() {
+        return inDevice;
       },
       // Operation targets: the marks, else the cursor row (FER-492).
       selectedPaths: () => effectiveSelection(),
@@ -458,7 +480,7 @@
         if (!target) return;
         if (target.entry.isDir && !target.entry.isSymlink) {
           navigate(target.entry.path);
-        } else if (isArchiveFile(target.entry.name)) {
+        } else if (isArchiveFile(target.entry.name) && !inDevice) {
           navigate(target.entry.path);
         } else if (target && !target.entry.isDir) {
           void openFile(target.entry.path);
@@ -578,6 +600,12 @@
     // Non-local / virtual locations (URI-style paths) are not ours to open.
     if (/^[A-Za-z][A-Za-z0-9+.-]+:\/\//.test(path)) return;
     try {
+      // FER-605: a device file is copied to the temp folder first; no receipt (temp file).
+      if (isPortablePath(path)) {
+        toast.show('Copying from the device…', 4000);
+        await portableOpen(path);
+        return;
+      }
       // FER-575: a file inside an archive is not a disk path. The backend extracts that member
       // to its temp folder and opens it through the confirmed shell path; no receipt (temp file).
       if (archiveMemberOf(path, knownArchives)) {
@@ -622,7 +650,7 @@
   }
 
   function rowActivate(row: Row) {
-    if ((row.entry.isDir && !row.entry.isSymlink) || isArchiveFile(row.entry.name)) {
+    if ((row.entry.isDir && !row.entry.isSymlink) || (isArchiveFile(row.entry.name) && !inDevice)) {
       pendingFocus = true;
       branch.exit(paneId);
       selected.clear();
@@ -639,7 +667,7 @@
     const path = store.path;
     if (!path) return;
     void watcher.registerPanePath(paneId, path);
-    if (ui.activePane === paneId) void sidebarTree.followActivePath(path);
+    if (ui.activePane === paneId && !isPortablePath(path)) void sidebarTree.followActivePath(path);
   });
 
   // FER-366 Separate Tree: this pane's OWN tree follows the pane's cwd
@@ -649,7 +677,7 @@
   $effect(() => {
     if (!separateTree.isEnabled(paneId)) return;
     const path = store.path;
-    if (path) void separateTree.follow(paneId, path);
+    if (path && !isPortablePath(path)) void separateTree.follow(paneId, path);
   });
 
   // F2-27 Comments view: follow this pane's directory (and listing
@@ -658,7 +686,7 @@
     if (!ui.showComments) return;
     const dir = store.path;
     void store.rows; // re-read the sidecar after listing refreshes as well
-    if (dir) void comments.load(paneId, dir);
+    if (dir && !isPortablePath(dir)) void comments.load(paneId, dir);
   });
 
   // ── FER-489 cursor model (Total Commander) ─────────────────────────────
@@ -854,7 +882,7 @@
     const path = cursor;
     const row = visible.find((r) => r.entry.path === path);
     previewStore.setTarget(
-      row
+      row && !isPortablePath(row.entry.path)
         ? {
             name: row.entry.name,
             path: row.entry.path,
@@ -924,7 +952,7 @@
       <PaneTree {paneId} onnavigate={navigate} />
     {/if}
     <FileList
-      filesDraggable={!inArchive}
+      filesDraggable={!inArchive && !inDevice}
       rows={visible}
       {selected}
       {cursor}
@@ -950,6 +978,11 @@
         if (!leaveRecent(paneId)) void store.goUp();
       }}
     />
+    {#if inDevice && store.error}
+      <button type="button" class="branchCancel" onclick={() => navigate(store.homePath)}>
+        Go to home folder
+      </button>
+    {/if}
     {#if branchActive && branch.isLoading(paneId)}
       <button type="button" class="branchCancel" onclick={() => branch.cancel(paneId)}>
         Cancel

@@ -6,6 +6,7 @@ import { activePane, inactivePane, refreshPanesMatching } from './panesRegistry.
 import { toast } from './toastStore.svelte';
 import { baseName, jobs as jobStore, type Job, type JobKind } from './jobsStore.svelte';
 import { planCopy } from '../ipc/mutations';
+import { isPortablePath, portablePlanCopyFrom, portablePlanCopyTo } from '../ipc/portable';
 import {
   archiveExtract,
   archiveExtractPreflight,
@@ -168,6 +169,8 @@ export type Dialog =
       conflicts: { source: string; dest: string }[];
       /** FER-572: a move pasted from the Windows clipboard (cut); the clipboard is emptied once it completes. */
       clipboardSequence?: number;
+      /** FER-605: a copy from or to a portable device (copy only, never a move). */
+      portable?: 'toDisk' | 'toDevice';
     }
   /** F2-14: Select/Unselect Group with a live match-count preview. */
   | { kind: 'selectGroup'; unselect: boolean; parent: string }
@@ -701,6 +704,12 @@ class DialogStore {
       return;
     }
 
+    // FER-605: a device location on either side has its own copy commands.
+    if (isPortablePath(target) || paths.some(isPortablePath)) {
+      await this.beginPortableFlow(kind, paths, target);
+      return;
+    }
+
     // Source inside archive → extract members to the target directory.
     // FER-572: sources pasted from the clipboard are proven to exist on disk, so a folder
     // that merely has ".zip" in its name is not an archive.
@@ -768,6 +777,36 @@ class DialogStore {
         title: kind === 'copy' ? 'Copy' : 'Move',
         message: e instanceof FsError ? e.message : String(e),
       });
+    }
+  }
+
+  /** FER-605: copy between a portable device and the disk. */
+  private async beginPortableFlow(kind: 'copy' | 'move', paths: string[], target: string) {
+    const toDevice = isPortablePath(target);
+    const fromDevice = paths.some(isPortablePath);
+    const refuse = (message: string) =>
+      this.open({ kind: 'error', title: kind === 'copy' ? 'Copy' : 'Move', message });
+    if (kind === 'move') {
+      refuse('Moving from or to a portable device is not supported. Copy instead.');
+    } else if (toDevice && fromDevice) {
+      refuse('Copying between device folders is not supported.');
+    } else if (toDevice ? paths.some((p) => archiveRootOf(p) !== null) : isInArchive(target)) {
+      refuse('Copying between an archive and a portable device is not supported.');
+    } else {
+      try {
+        const plan = await (toDevice ? portablePlanCopyTo : portablePlanCopyFrom)(paths, target);
+        this.open({
+          kind: 'copy',
+          paths,
+          target,
+          totalFiles: plan.totalFiles,
+          totalBytes: plan.totalBytes,
+          conflicts: plan.conflicts,
+          portable: toDevice ? 'toDevice' : 'toDisk',
+        });
+      } catch (e) {
+        refuse(e instanceof FsError ? e.message : String(e));
+      }
     }
   }
 

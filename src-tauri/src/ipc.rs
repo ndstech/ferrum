@@ -118,7 +118,7 @@ fn prepare_sources<'a>(
 /// name component (`C:\x\nul`, `COM1`) is read through its `\?\` form when it really is a plain
 /// file or folder (made by WSL/bash); otherwise it is the device (or missing) and is refused, so the
 /// engine never opens a device. Returns the path to hand to the engine.
-fn prepare_read_source(path: &str) -> Result<String, FsError> {
+pub(crate) fn prepare_read_source(path: &str) -> Result<String, FsError> {
     let normalised = crate::path_guard::check_str(path)?;
     if !crate::path_guard::has_reserved_device_component(&normalised) {
         return Ok(path.to_string());
@@ -159,7 +159,7 @@ fn prepare_copy_io(sources: &[String], target_dir: &str) -> Result<(Vec<String>,
 
 /// FER-514 P3-7: a mutation path that is a DESTINATION or a newly created entry: the string gate
 /// plus "not inside the app's own state folders" (`protected_dirs`).
-fn check_write_target(path: &str) -> Result<(), FsError> {
+pub(crate) fn check_write_target(path: &str) -> Result<(), FsError> {
     check_mutation_path(path)?;
     // FER-559: the file manager writes nothing into a Windows Startup folder.
     crate::startup_guard::check_into(path)?;
@@ -769,7 +769,7 @@ pub async fn ai_delete_to_recycle(
     .map_err(blocking_failed)?
 }
 
-fn parse_policy(s: &str) -> Result<crate::copy_engine::ConflictPolicy, FsError> {
+pub(crate) fn parse_policy(s: &str) -> Result<crate::copy_engine::ConflictPolicy, FsError> {
     match s {
         "ask" => Ok(crate::copy_engine::ConflictPolicy::Ask),
         "skip" => Ok(crate::copy_engine::ConflictPolicy::Skip),
@@ -2844,6 +2844,12 @@ pub async fn archive_open_member(
     let extracted = extracted.to_string_lossy().into_owned();
     validate_path(&extracted)?;
     open_through_shell(owner, &extracted).await
+}
+
+/// FER-605: a file copied from a device into the temp folder, opened like any other file.
+pub(crate) async fn open_fetched_file(window: &tauri::Window, path: &str) -> Result<bool, FsError> {
+    validate_path(path)?;
+    open_through_shell(window_hwnd(window), path).await
 }
 
 /// FER-432 fail-closed: a receipt is written only when the OS accepted the

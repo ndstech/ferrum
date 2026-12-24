@@ -52,6 +52,7 @@ pub mod ops;
 pub mod path_guard;
 pub mod path_suggest;
 pub mod places;
+pub mod portable;
 pub mod prefs;
 pub mod preview;
 pub mod preview_archive;
@@ -113,7 +114,7 @@ pub fn run() {
         window.create = false;
     }
     media_protocol::register(tauri::Builder::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(portable::guard(tauri::generate_handler![
             ipc::list_dir,
             ipc::list_drives,
             ipc::drive_letters_mask,
@@ -313,8 +314,17 @@ pub fn run() {
             shell_integration::shell_integration_status,
             shell_integration::shell_integration_set,
             shell_integration::shell_take_pending_opens,
-            shell_integration::shell_report_pane_folders
-        ])
+            shell_integration::shell_report_pane_folders,
+            // FER-605: the only commands that accept `mtp:` locations.
+            portable::commands::portable_devices,
+            portable::commands::portable_list,
+            portable::commands::portable_cancel,
+            portable::commands::portable_plan_copy_from,
+            portable::commands::portable_plan_copy_to,
+            portable::commands::portable_enqueue_copy_from,
+            portable::commands::portable_enqueue_copy_to,
+            portable::commands::portable_open
+        ]))
         .manage(media_protocol::MediaRegistry::new())
         .manage(hotlist::store::Store::new())
         .manage(ai::commands::AiState::default())
@@ -378,6 +388,13 @@ pub fn run() {
                 let _ = handle.emit("operations://progress", p);
             }));
             app.handle().manage(queue);
+            // FER-605: portable devices. Nothing runs until a device arrives or the UI asks.
+            app.handle().manage(portable::system());
+            let device_handle = app.handle().clone();
+            portable::notify::watch(move || {
+                use tauri::Emitter;
+                let _ = device_handle.emit("portable://changed", ());
+            });
             // FER-514 P3-7: the app's own state folders are off limits to the generic file ops.
             // A folder that cannot be determined is logged, not dropped silently.
             let protected: Vec<std::path::PathBuf> = [

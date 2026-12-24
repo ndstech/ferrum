@@ -103,6 +103,8 @@
     <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5M10 10.5v6M14 10.5v6" />
   {:else if name === 'cloud'}
     <path d="M7 18a4 4 0 0 1-.6-7.96A5.5 5.5 0 0 1 17 8.6 4.7 4.7 0 0 1 17 18z" />
+  {:else if name === 'phone'}
+    <rect x="7" y="3" width="10" height="18" rx="2.5" /><path d="M11 17.5h2" />
   {:else if name === 'terminal'}
     <rect x="3" y="4.5" width="18" height="15" rx="2.5" /><path d="M7.5 10l3 2.5-3 2.5M13 15h4" />
   {:else if name === 'tree'}

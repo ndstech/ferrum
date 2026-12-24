@@ -24,12 +24,12 @@ Phones and cameras are shown as a separate location type, not as fake disk paths
 
 ## Operations in this version
 
-| Operation | Behaviour |
-| --- | --- |
-| Browse | Name, size, date, type. Empty when the phone is locked, with a hint to unlock it. |
-| Copy to disk | Through the transfer queue with progress and cancel. |
-| Copy to device | Same queue. Existing name: Skip or Auto-Rename. |
-| Open | Copy to the session temp folder, then open under the existing `archive_open` rules. |
+| Operation      | Behaviour                                                                           |
+| -------------- | ----------------------------------------------------------------------------------- |
+| Browse         | Name, size, date, type. Empty when the phone is locked, with a hint to unlock it.   |
+| Copy to disk   | Through the transfer queue with progress and cancel.                                |
+| Copy to device | Same queue. Existing name: Skip or Auto-Rename.                                     |
+| Open           | Copy to the session temp folder, then open under the existing `archive_open` rules. |
 
 Not in this version: delete, rename and move on the device, overwrite on the device, editing in
 place, sync, search, thumbnails, AI tools. Their commands are disabled in a device pane.
@@ -54,3 +54,34 @@ disconnected" and offers to go home. Running transfers fail with that reason and
   size mismatch, conflicts, and proof that existing commands refuse `mtp:` locations.
 - Manual test by the owner with a real Android phone.
 - Opus security review before merge.
+
+## Limitations of this version
+
+- Nothing can be dragged out of a device pane (the app's drag is the native Windows file drag,
+  which needs files on disk). Use F5 / Copy. Dropping files onto a device pane copies them.
+- Dates from the device are the local time the device reports, shown without time zone
+  conversion. Files copied to a device get the date of the transfer.
+- A device folder is not watched: it is listed again after a copy to it, on refresh, and when a
+  device arrives or leaves.
+- A folder on the device that already exists is merged into; files inside it are skipped or kept
+  under a new name.
+
+## Manual test checklist (owner, Android phone)
+
+1. No phone connected: Places shows no "Devices" group.
+2. Connect the phone, locked. It appears under Devices; opening it shows no storage or an empty
+   one. Nothing hangs.
+3. Unlock, choose "File transfer". Refresh: the storages appear.
+4. Browse into DCIM. Names, sizes and dates match the phone. Delete, rename, new folder, move and
+   pack are disabled (menu, shortcuts, context menu).
+5. Copy a photo and a folder to disk (F5). Content opens correctly. Copy again: the conflict
+   dialog offers Skip, Overwrite, Overwrite older and Keep both.
+6. Copy a file and a folder from disk to the phone. Check them on the phone. Copy again: only
+   Skip and Keep both; nothing on the phone is overwritten.
+7. Copy a large video each way and cancel in the queue panel: no partial file on disk
+   (no `.ferrum-part-*`), no broken file on the phone.
+8. Unplug during a copy each way: the item fails with "Device disconnected", the app stays
+   responsive, the pane offers "Go to home folder", no partial file on disk.
+9. Plug in again: the device returns without restarting Ferrum.
+10. Open a photo from the phone (Enter): it opens in the default app. Open an `.apk` or another
+    risky type: Ferrum asks first.

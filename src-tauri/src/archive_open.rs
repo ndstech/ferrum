@@ -111,7 +111,7 @@ impl OpenTemp {
     }
 
     /// Create `root` and this session's folder, refusing links anywhere on the way.
-    fn ensure_session(&self) -> Result<PathBuf, ArchiveError> {
+    pub(crate) fn ensure_session(&self) -> Result<PathBuf, ArchiveError> {
         for dir in [self.root.clone(), self.session_dir()] {
             match std::fs::symlink_metadata(&dir) {
                 Ok(_) => {}

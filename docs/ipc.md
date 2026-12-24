@@ -78,6 +78,27 @@ including the Recent view. The drag runs on the main thread. Dropping on the oth
 copies (Shift = move) via the webview drag-drop event, which targets the pane under the cursor; files dragged in
 from other apps are copied into the pane under the cursor.
 
+### Portable devices (FER-605)
+
+A device folder is `mtp:\\<device>\<storage>\<folder>...`. `<device>` is a token of the backend (a hash,
+not the PnP id). **Only the `portable_*` commands accept an `mtp:` location.** Every other command is refused before
+it runs (`portable::guard`, `InvalidPath`) and `validate_path` refuses it as well; `save_prefs` is the one exemption
+(session tab paths). The commands are not offered to the AI assistant or automations.
+
+| Command                      | Arguments                         | Result                                                                              |
+| ---------------------------- | --------------------------------- | ----------------------------------------------------------------------------------- |
+| `portable_devices`           | -                                 | `{ id, name, path }[]`; empty without a device                                      |
+| `portable_list`              | `path`, `requestId?`              | `FileEntry[]` plus an opaque `id` per row                                           |
+| `portable_cancel`            | `requestId`                       | stops a listing, plan or open                                                       |
+| `portable_plan_copy_from`    | `ids`, `targetDir`, `requestId?`  | `CopyPlan`                                                                          |
+| `portable_plan_copy_to`      | `sources`, `target`, `requestId?` | `CopyPlan`                                                                          |
+| `portable_enqueue_copy_from` | `ids`, `targetDir`, `policy`      | operation id; all copy policies                                                     |
+| `portable_enqueue_copy_to`   | `sources`, `target`, `policy`     | operation id; `ask`, `skip`, `rename` only                                          |
+| `portable_open`              | `id`, `requestId?`                | copy to the session temp folder (mark-of-the-web, 512 MiB), then the confirmed open |
+
+Event `portable://changed` (no payload): a portable device arrived or was removed. A removed device fails calls with
+code `Io`, message `Device disconnected`. A device that is silent for 30 s fails the call; nothing waits forever.
+
 ## FileEntry
 
 ```ts

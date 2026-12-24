@@ -1,4 +1,5 @@
 /** Breadcrumb segmentation + legacy drive-path repair. */
+import { isPortablePath, portableCrumbs } from './ipc/portable';
 
 export interface Crumb {
   label: string;
@@ -27,6 +28,7 @@ const ARCHIVE_EXT_RE = /\.(zip|rar|7z)$/i;
 export function crumbsOf(rawPath: string): Crumb[] {
   const path = normalizeDrivePath(rawPath);
   if (!path) return [];
+  if (isPortablePath(path)) return portableCrumbs(path);
   const sep = path.includes('\\') ? '\\' : '/';
   const out: Crumb[] = [];
   if (/^[A-Za-z]:[\\/]/.test(path)) {
