@@ -540,7 +540,8 @@ test.describe('F2-12 archive navigation E2E', () => {
     await expect(report).toContainText('Archive test passed');
     await expect(report).toContainText('sample.zip');
     await expect(report).toContainText('Passed');
-    await expect(report).toContainText('0.01 s');
+    // Wall-clock time around an instant mock: 0.00 s or a little more.
+    await expect(report).toContainText(/\b0\.\d\d s/);
     const invocations = await page.evaluate(
       () =>
         (
