@@ -126,6 +126,12 @@ function textIsSelected(): boolean {
   }
 }
 
+/** FER-607: the active pane, when it shows a real folder on disk. */
+function diskPane() {
+  const pane = activePane();
+  return pane?.virtualLocation === true ? undefined : pane;
+}
+
 // ── F2-14 Mark helpers ────────────────────────────────────────────────────
 // All selection math runs on pane-reported plain data (visibleEntries), so
 // menus/palette/shortcuts never touch DOM rows and work on 100k listings.
@@ -601,6 +607,30 @@ export const actions: Action[] = [
     available: () => activePane() !== undefined,
     run: () => void shell.openTerminalHere(),
   },
+  // FER-607: from the palette, the MARKED items, else the active pane's folder. The row menu
+  // passes the right-clicked targets itself (FileList.svelte).
+  {
+    id: 'commands.adminPrompt',
+    label: 'Open Terminal Here as Administrator',
+    group: 'Commands',
+    available: () => diskPane() !== undefined,
+    run: () => {
+      const pane = diskPane();
+      if (pane) void shell.openAdminTerminalAt(pane.path);
+    },
+  },
+  {
+    id: 'commands.vscode',
+    label: 'Open in VS Code',
+    group: 'Commands',
+    available: () => diskPane() !== undefined,
+    run: () => {
+      const pane = diskPane();
+      if (!pane) return;
+      const marked = pane.markedPaths?.() ?? [];
+      void shell.openInVsCode(marked.length > 0 ? marked : [pane.path]);
+    },
+  },
   // FER-494: "Buka <Agent> di sini" — one per agent that can open interactively in a terminal
   // (found + ACL passed), at the ACTIVE pane's folder. The folder is the process cwd only.
   ...AGENT_IDS.map((id): Action => ({
@@ -973,6 +1003,13 @@ export const actions: Action[] = [
     label: 'Buka halaman Activity',
     group: 'Favorites',
     run: () => (ui.activityOpen = true),
+  },
+  {
+    id: 'recycle.open',
+    label: 'Recycle Bin',
+    group: 'Navigate',
+    run: () => (ui.recycleBinOpen = true),
+    keywords: ['recycle', 'trash', 'deleted', 'restore', 'sampah', 'pulihkan'],
   },
   {
     id: 'sync.profiles.open',
@@ -1796,6 +1833,8 @@ const ACTION_KEYWORDS: Record<string, string[]> = {
   'file.unpack': ['ekstrak', 'extract', 'unzip'],
   'file.properties': ['properti', 'info'],
   'commands.prompt': ['terminal', 'cmd', 'powershell'],
+  'commands.adminPrompt': ['terminal', 'admin', 'elevated', 'cmd', 'powershell'],
+  'commands.vscode': ['vscode', 'visual studio code', 'editor'],
   'app.settings': ['pengaturan', 'opsi', 'options', 'preferences'],
   'theme.dark': ['gelap', 'dark mode'],
   'theme.light': ['terang', 'light mode'],

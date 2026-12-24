@@ -61,6 +61,16 @@
   </div>
 {/snippet}
 
+<!-- FER-601 -->
+<div class="section">
+  <button class="item" onclick={() => (ui.recycleBinOpen = true)}>
+    <span class="row">
+      <span class="itemIcon"><Icon name="trash" size={15} /></span>
+      <span class="label">Recycle Bin</span>
+    </span>
+  </button>
+</div>
+
 {#if ui.showOneDrivePlace && onedrive.length > 0}
   {@render group('OneDrive', 'cloud', onedrive)}
 {/if}

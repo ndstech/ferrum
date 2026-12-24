@@ -64,6 +64,19 @@ export function openTerminal(cwd: string, program: TerminalChoice = 'auto'): Pro
   return launch('open_terminal', { cwd, program });
 }
 
+/** FER-607: open files and folders in VS Code. */
+export function openInVsCode(paths: string[]): Promise<void> {
+  return launch('open_in_vscode', { paths });
+}
+
+/**
+ * FER-607: open an administrator terminal at `cwd`. The backend confirms natively; a declined
+ * dialog or UAC prompt arrives as `cancelled`.
+ */
+export function openAdminTerminal(cwd: string, program: TerminalChoice = 'auto'): Promise<void> {
+  return launch('open_admin_terminal', { cwd, program });
+}
+
 /** Print via the associated application's print verb (F2-27). */
 export function printFile(path: string): Promise<void> {
   return launch('print_file', { path });
