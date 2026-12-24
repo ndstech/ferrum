@@ -23,8 +23,9 @@
     openThirdPartyNotices,
     type TerminalChoice,
   } from '../ipc/shellOpen';
-  import { dialog, roving } from '../dialogKit';
+  import { dialog, parseMnemonic, roving } from '../dialogKit';
   import Mnemonic from './Mnemonic.svelte';
+  import { LOCALES, LOCALE_NAMES, t, type MessageKey } from '../i18n/index.svelte';
   import { prefs } from '../stores/prefsStore.svelte';
   import { copyText } from '../clipboard';
   import { APP_NAME, BUILD_LABEL, BUILD_DETAIL } from '../version';
@@ -50,60 +51,56 @@
 
   let { onclose }: { onclose?: () => void } = $props();
 
-  const themes: { value: Theme; label: string }[] = [
-    { value: 'dark', label: 'Dark' },
-    { value: 'light', label: 'Light' },
-    { value: 'system', label: 'System' },
+  const themes: { value: Theme; label: MessageKey }[] = [
+    { value: 'dark', label: 'settings.theme.dark' },
+    { value: 'light', label: 'settings.theme.light' },
+    { value: 'system', label: 'settings.theme.system' },
   ];
-  const densities: { value: Density; label: string }[] = [
-    { value: 'compact', label: 'Compact' },
-    { value: 'comfortable', label: 'Comfortable' },
+  const densities: { value: Density; label: MessageKey }[] = [
+    { value: 'compact', label: 'settings.density.compact' },
+    { value: 'comfortable', label: 'settings.density.comfortable' },
   ];
-  const iconStyles: { value: IconStyle; label: string }[] = [
-    { value: 'colored', label: 'Colored' },
-    { value: 'monochrome', label: 'Monochrome' },
+  const iconStyles: { value: IconStyle; label: MessageKey }[] = [
+    { value: 'colored', label: 'settings.fileIcons.colored' },
+    { value: 'monochrome', label: 'settings.fileIcons.monochrome' },
   ];
-  const iconThemes: { value: IconTheme; label: string }[] = ICON_THEMES.map((t) => ({
-    value: t,
-    label: t,
+  const iconThemes: { value: IconTheme; label: string }[] = ICON_THEMES.map((name) => ({
+    value: name,
+    label: name,
   }));
-  const fontLevels: { value: FontLevel; label: string }[] = [
-    { value: 's', label: 'Small' },
-    { value: 'm', label: 'Medium' },
-    { value: 'l', label: 'Large' },
-    { value: 'xl', label: 'Extra Large' },
+  const fontLevels: { value: FontLevel; label: MessageKey }[] = [
+    { value: 's', label: 'settings.font.s' },
+    { value: 'm', label: 'settings.font.m' },
+    { value: 'l', label: 'settings.font.l' },
+    { value: 'xl', label: 'settings.font.xl' },
   ];
 
   // v3 layout: Appearance is the only functional category this phase; the
   // rest are honest placeholders (epic scope forbids expanding them).
-  // FER-577 (B3): `mn` is the label with its Alt+letter written `&X`. Every letter is unique
-  // inside the dialog (SettingsKeyboard.test.ts); the placeholders have none.
-  const categories: { label: string; mn: string; active: boolean }[] = [
-    { label: 'Appearance', mn: '&Appearance', active: true },
-    { label: 'Tabs', mn: '&Tabs', active: true },
-    { label: 'File Operations', mn: '&File Operations', active: true },
-    { label: 'Keyboard Shortcuts', mn: 'Keyboard Shortcuts', active: false },
-    { label: 'Preview', mn: '&Preview', active: true },
-    { label: 'Hotlist', mn: '&Hotlist', active: true },
-    { label: 'Indexer', mn: 'Inde&xer', active: true },
-    { label: 'Archive', mn: 'A&rchive', active: true },
-    { label: 'AI', mn: 'A&I', active: true },
-    { label: 'Network', mn: 'Network', active: false },
-    { label: 'Advanced', mn: 'Advanced', active: false },
+  // FER-577 (B3): the translated `settings.cat.*` string carries the Alt+letter as `&X`. Every
+  // letter is unique inside the dialog per language (i18n tests); the placeholders have none.
+  // `label` stays the id of the category (`data-cat`) in every language.
+  const categories: { label: string; active: boolean }[] = [
+    { label: 'Appearance', active: true },
+    { label: 'Tabs', active: true },
+    { label: 'File Operations', active: true },
+    { label: 'Keyboard Shortcuts', active: false },
+    { label: 'Preview', active: true },
+    { label: 'Hotlist', active: true },
+    { label: 'Indexer', active: true },
+    { label: 'Archive', active: true },
+    { label: 'AI', active: true },
+    { label: 'Network', active: false },
+    { label: 'Advanced', active: false },
   ];
+  const catMnemonic = (label: string) => t(`settings.cat.${label}` as MessageKey);
+  const catName = (label: string) => {
+    const parts = parseMnemonic(catMnemonic(label));
+    return parts.before + (parts.key ?? '') + parts.after;
+  };
 
   // FER-429: the categories are anchors into the one scrolling body. Clicking one scrolls to
   // its first row (marked `data-cat`); the highlight follows whatever section is at the top.
-  const categoryDesc: Record<string, string> = {
-    Appearance: 'Theme, density and how files are drawn.',
-    Tabs: 'How tabs open, restore and close.',
-    'File Operations': 'Copy, delete and conflict behaviour.',
-    Preview: 'What the preview panel renders.',
-    Hotlist: 'Where the Directory Hotlist is saved.',
-    Indexer: 'FerrumIndexer service: status and privacy mode.',
-    Archive: 'WinRAR (Rar.exe) setup for RAR creation.',
-    AI: 'AI assistant provider, key and connection test.',
-  };
   let body: HTMLElement | undefined = $state();
   let currentCat = $state('Appearance');
 
@@ -137,10 +134,10 @@
   }
 
   const conflictPolicies = [
-    { value: 'ask', label: 'Ask' },
-    { value: 'overwrite', label: 'Overwrite' },
-    { value: 'skip', label: 'Skip' },
-    { value: 'keepBoth', label: 'Keep both' },
+    { value: 'ask', label: 'settings.conflict.ask' },
+    { value: 'overwrite', label: 'settings.conflict.overwrite' },
+    { value: 'skip', label: 'settings.conflict.skip' },
+    { value: 'keepBoth', label: 'settings.conflict.keepBoth' },
   ] as const;
   const permissionsSupported = supportsPermissionPreservation(
     typeof navigator === 'undefined' ? 'unknown' : navigator.platform.toLowerCase(),
@@ -154,16 +151,16 @@
     try {
       await openThirdPartyNotices();
     } catch (e) {
-      handleShellError('Third-party notices', e);
+      handleShellError(t('settings.notices'), e);
     }
   }
 
-  let copyBuildStatus = $state('');
+  let copyBuildStatus = $state<'' | 'settings.copied' | 'settings.copyFailed'>('');
   let copyBuildTimer: ReturnType<typeof setTimeout> | undefined;
 
   async function handleCopyBuildInfo() {
     const ok = await copyText(BUILD_DETAIL);
-    copyBuildStatus = ok ? 'Tersalin!' : 'Gagal menyalin';
+    copyBuildStatus = ok ? 'settings.copied' : 'settings.copyFailed';
     clearTimeout(copyBuildTimer);
     copyBuildTimer = setTimeout(() => {
       copyBuildStatus = '';
@@ -176,12 +173,18 @@
   });
 
   // FER-464: Disk usage scan cache (roots outside the index only).
-  let cacheSummary = $state('');
+  let cache = $state<{ count: number; bytes: number } | null>(null);
+  const cacheSummary = $derived(
+    !cache
+      ? ''
+      : cache.count === 0
+        ? t('settings.cache.none')
+        : t('settings.cache.summary', { count: cache.count, size: formatSize(cache.bytes) }),
+  );
   async function refreshCacheSummary(): Promise<void> {
     const list = await diskUsageCacheList();
     const bytes = list.reduce((n, e) => n + e.sizeBytes, 0);
-    cacheSummary =
-      list.length === 0 ? 'Belum ada cache' : `${list.length} root · ${formatSize(bytes)}`;
+    cache = { count: list.length, bytes };
   }
   async function clearScanCache(): Promise<void> {
     await diskUsageCacheDelete();
@@ -263,25 +266,28 @@
   class="modal"
   role="dialog"
   aria-modal="true"
-  aria-label="Settings"
+  aria-label={t('settings.title')}
   tabindex="-1"
   use:dialog={dialogOpts}
   onkeydown={onModalKey}
 >
   <aside class="cats">
-    <h2>Settings</h2>
-    <nav aria-label="Settings categories" use:roving={{ items: '.cat', orientation: 'vertical' }}>
+    <h2>{t('settings.title')}</h2>
+    <nav
+      aria-label={t('settings.categories')}
+      use:roving={{ items: '.cat', orientation: 'vertical' }}
+    >
       {#each categories as c (c.label)}
         <button
           class="cat"
           class:sel={c.label === currentCat}
           disabled={!c.active}
-          title={c.label}
+          title={catName(c.label)}
           aria-current={c.label === currentCat ? 'true' : undefined}
           onclick={() => goCategory(c.label)}
           onkeydown={(e) => onCatKey(e, c.label)}
         >
-          <Mnemonic label={c.mn} />
+          <Mnemonic label={catMnemonic(c.label)} />
         </button>
       {/each}
     </nav>
@@ -290,15 +296,15 @@
         {APP_NAME} · {BUILD_LABEL}
       </div>
       <button type="button" class="copyBuildBtn" title={BUILD_DETAIL} onclick={handleCopyBuildInfo}>
-        {copyBuildStatus || 'Salin info build'}
+        {t(copyBuildStatus || 'settings.copyBuild')}
       </button>
       <button
         type="button"
         class="copyBuildBtn"
-        title="Open the license notices of the third-party software included in Ferrum"
+        title={t('settings.noticesTitle')}
         onclick={handleOpenNotices}
       >
-        Third-party notices
+        {t('settings.notices')}
       </button>
     </div>
   </aside>
@@ -306,37 +312,43 @@
   <section class="panel">
     <header class="pHead">
       <div class="pTitle">
-        <h3>{currentCat}</h3>
-        <p>{categoryDesc[currentCat]}</p>
+        <h3>{catName(currentCat)}</h3>
+        <p>{t(`settings.catDesc.${currentCat}` as MessageKey)}</p>
       </div>
-      <button class="icon" title="Close" onclick={() => onclose?.()}>
+      <button class="icon" title={t('common.close')} onclick={() => onclose?.()}>
         <Icon name="close" size={11} />
       </button>
     </header>
 
     {#if prefs.saveError}
       <div class="saveError" role="status">
-        Couldn't save settings — they will retry on the next change.
+        {t('settings.saveError')}
       </div>
     {/if}
 
     <div class="body" bind:this={body} onscroll={trackCategory}>
       <div class="rowSplit" data-cat="Appearance">
         <div class="lbl">
-          <div class="name">Theme</div>
-          <div class="desc">Dark is tuned for long sessions in low light</div>
+          <div class="name">{t('settings.theme')}</div>
+          <div class="desc">{t('settings.theme.desc')}</div>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="Theme" tabindex="-1" use:roving>
-          {#each themes as t (t.value)}
+        <div
+          class="segmented"
+          role="radiogroup"
+          aria-label={t('settings.theme')}
+          tabindex="-1"
+          use:roving
+        >
+          {#each themes as opt (opt.value)}
             <button
               role="radio"
-              data-value={t.value}
-              tabindex={ui.theme === t.value ? 0 : -1}
-              aria-checked={ui.theme === t.value}
-              class:sel={ui.theme === t.value}
-              onclick={() => ui.setTheme(t.value)}
+              data-value={opt.value}
+              tabindex={ui.theme === opt.value ? 0 : -1}
+              aria-checked={ui.theme === opt.value}
+              class:sel={ui.theme === opt.value}
+              onclick={() => ui.setTheme(opt.value)}
             >
-              {t.label}
+              {t(opt.label)}
             </button>
           {/each}
         </div>
@@ -344,10 +356,44 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Color theme</div>
-          <div class="desc">Accent, file-type and status colors</div>
+          <div class="name">{t('settings.language')}</div>
+          <div class="desc">{t('settings.language.desc')}</div>
         </div>
-        <div class="chips" role="radiogroup" aria-label="Color theme" tabindex="-1" use:roving>
+        <div
+          class="segmented"
+          role="radiogroup"
+          aria-label={t('settings.language')}
+          tabindex="-1"
+          use:roving
+        >
+          {#each LOCALES as code (code)}
+            <button
+              role="radio"
+              data-value={code}
+              lang={code}
+              tabindex={ui.language === code ? 0 : -1}
+              aria-checked={ui.language === code}
+              class:sel={ui.language === code}
+              onclick={() => (ui.language = code)}
+            >
+              {LOCALE_NAMES[code]}
+            </button>
+          {/each}
+        </div>
+      </div>
+
+      <div class="rowSplit">
+        <div class="lbl">
+          <div class="name">{t('settings.colorTheme')}</div>
+          <div class="desc">{t('settings.colorTheme.desc')}</div>
+        </div>
+        <div
+          class="chips"
+          role="radiogroup"
+          aria-label={t('settings.colorTheme')}
+          tabindex="-1"
+          use:roving
+        >
           {#each PALETTES as p (p.value)}
             <button
               role="radio"
@@ -372,10 +418,16 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Density</div>
-          <div class="desc">Compact fits ~30% more rows; Comfortable is easier on touchpads</div>
+          <div class="name">{t('settings.density')}</div>
+          <div class="desc">{t('settings.density.desc')}</div>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="Density" tabindex="-1" use:roving>
+        <div
+          class="segmented"
+          role="radiogroup"
+          aria-label={t('settings.density')}
+          tabindex="-1"
+          use:roving
+        >
           {#each densities as d (d.value)}
             <button
               role="radio"
@@ -387,7 +439,7 @@
                 ui.density = d.value;
               }}
             >
-              {d.label}
+              {t(d.label)}
             </button>
           {/each}
         </div>
@@ -395,10 +447,16 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Icon theme</div>
-          <div class="desc">Shape of file-type icons</div>
+          <div class="name">{t('settings.iconTheme')}</div>
+          <div class="desc">{t('settings.iconTheme.desc')}</div>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="Icon theme" tabindex="-1" use:roving>
+        <div
+          class="segmented"
+          role="radiogroup"
+          aria-label={t('settings.iconTheme')}
+          tabindex="-1"
+          use:roving
+        >
           {#each iconThemes as i (i.value)}
             <button
               role="radio"
@@ -418,10 +476,16 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">File icons</div>
-          <div class="desc">Colour tags by file type</div>
+          <div class="name">{t('settings.fileIcons')}</div>
+          <div class="desc">{t('settings.fileIcons.desc')}</div>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="File icons" tabindex="-1" use:roving>
+        <div
+          class="segmented"
+          role="radiogroup"
+          aria-label={t('settings.fileIcons')}
+          tabindex="-1"
+          use:roving
+        >
           {#each iconStyles as i (i.value)}
             <button
               role="radio"
@@ -433,7 +497,7 @@
                 ui.iconStyle = i.value;
               }}
             >
-              {i.label}
+              {t(i.label)}
             </button>
           {/each}
         </div>
@@ -441,141 +505,132 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Interface font size</div>
-          <div class="desc">Applies to the whole shell, lists included</div>
+          <div class="name">{t('settings.fontSize')}</div>
+          <div class="desc">{t('settings.fontSize.desc')}</div>
         </div>
         <select
           class="fontSelect"
-          aria-label="Interface font size"
+          aria-label={t('settings.fontSize')}
           value={ui.uiFontLevel}
           onchange={(e) => (ui.uiFontLevel = e.currentTarget.value as FontLevel)}
         >
           {#each fontLevels as f (f.value)}
-            <option value={f.value}>{f.label}</option>
+            <option value={f.value}>{t(f.label)}</option>
           {/each}
         </select>
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Show file extensions</div>
+          <div class="name">{t('settings.extensions')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.showExtensions}
-          aria-label="Show file extensions"
+          aria-label={t('settings.extensions')}
           onchange={(e) => (ui.showExtensions = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Show hidden files</div>
-          <div class="desc">Dotfiles and system items (Ctrl+H)</div>
+          <div class="name">{t('settings.hidden')}</div>
+          <div class="desc">{t('settings.hidden.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.showHidden}
-          aria-label="Show hidden files"
+          aria-label={t('settings.hidden')}
           onchange={(e) => (ui.showHidden = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Folders first</div>
-          <div class="desc">Keep folders above files when sorting</div>
+          <div class="name">{t('settings.foldersFirst')}</div>
+          <div class="desc">{t('settings.foldersFirst.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.foldersFirst}
-          aria-label="Folders first"
+          aria-label={t('settings.foldersFirst')}
           onchange={(e) => (ui.foldersFirst = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Address bar on its own row</div>
-          <div class="desc">
-            Full-width path row above the toolbar, so long paths stay readable in narrow panes
-          </div>
+          <div class="name">{t('settings.addressRow')}</div>
+          <div class="desc">{t('settings.addressRow.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.addressOwnRow}
-          aria-label="Address bar on its own row"
+          aria-label={t('settings.addressRow')}
           onchange={(e) => (ui.addressOwnRow = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Hover preview of images and videos</div>
-          <div class="desc">
-            Show a large picture of an image, or a still frame of a video, when the pointer rests on
-            it
-          </div>
+          <div class="name">{t('settings.hoverPreview')}</div>
+          <div class="desc">{t('settings.hoverPreview.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.hoverPreview}
-          aria-label="Hover preview of images and videos"
+          aria-label={t('settings.hoverPreview')}
           onchange={(e) => (ui.hoverPreview = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Show OneDrive in Places</div>
-          <div class="desc">OneDrive folders found on this PC</div>
+          <div class="name">{t('settings.oneDrive')}</div>
+          <div class="desc">{t('settings.oneDrive.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.showOneDrivePlace}
-          aria-label="Show OneDrive in Places"
+          aria-label={t('settings.oneDrive')}
           onchange={(e) => (ui.showOneDrivePlace = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Show Linux (WSL) in Places</div>
-          <div class="desc">
-            Installed WSL distributions; listed from the registry, WSL is not started
-          </div>
+          <div class="name">{t('settings.linux')}</div>
+          <div class="desc">{t('settings.linux.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.showLinuxPlace}
-          aria-label="Show Linux (WSL) in Places"
+          aria-label={t('settings.linux')}
           onchange={(e) => (ui.showLinuxPlace = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Use Ferrum as the default file manager</div>
+          <div class="name">{t('settings.defaultManager')}</div>
           <div class="desc">
-            Folders opened from other apps and “Show in folder” (browser downloads, chat apps) open
-            in Ferrum. Control Panel and other system folders stay in Explorer. Turn off to give
-            folders back to Explorer; uninstalling Ferrum does that too.
+            {t('settings.defaultManager.desc')}
             {#if shellStatus === 'partial'}
-              <br />Only partly set, or set for another Ferrum copy: turn on again to repair.
+              <br />{t('settings.defaultManager.partial')}
             {/if}
             {#if shellError}<br /><span class="shellErr">{shellError}</span>{/if}
           </div>
@@ -586,35 +641,30 @@
           role="switch"
           checked={shellStatus === 'on'}
           disabled={shellBusy || !isInTauri()}
-          aria-label="Use Ferrum as the default file manager"
+          aria-label={t('settings.defaultManager')}
           onchange={(e) => void toggleShell((e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Tawarkan scan cepat (Disk usage dan Sync)</div>
-          <div class="desc">
-            Drive NTFS lokal: tanya dulu sebelum scan apakah mau baca MFT lewat helper admin (UAC)
-          </div>
+          <div class="name">{t('settings.fastScan')}</div>
+          <div class="desc">{t('settings.fastScan.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.diskUsageFastOffer}
-          aria-label="Tawarkan scan cepat (Disk usage dan Sync)"
+          aria-label={t('settings.fastScan')}
           onchange={(e) => (ui.diskUsageFastOffer = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Peringatan cache scan Disk usage (jam)</div>
-          <div class="desc">
-            Hasil scan tersimpan (drive non-NTFS, jaringan, atau indeks tidak aktif) diberi
-            peringatan kalau lebih tua dari ini. 24 = 1 hari
-          </div>
+          <div class="name">{t('settings.cacheWarn')}</div>
+          <div class="desc">{t('settings.cacheWarn.desc')}</div>
         </div>
         <input
           class="numInput"
@@ -622,7 +672,7 @@
           min="1"
           max="8760"
           step="1"
-          aria-label="Peringatan cache scan Disk usage (jam)"
+          aria-label={t('settings.cacheWarn')}
           value={ui.diskUsageCacheWarnHours}
           onchange={(e) => {
             const el = e.currentTarget as HTMLInputElement;
@@ -634,30 +684,39 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Cache scan Disk usage</div>
+          <div class="name">{t('settings.cache')}</div>
           <div class="desc">
-            Disimpan di profil Windows Anda saja (nama file bisa sensitif). {cacheSummary}
+            {t('settings.cache.desc')}
+            {cacheSummary}
           </div>
         </div>
-        <button class="privacyBtn" onclick={() => void clearScanCache()}>Hapus semua cache</button>
+        <button class="privacyBtn" onclick={() => void clearScanCache()}>
+          {t('settings.cache.clear')}
+        </button>
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Terminal</div>
-          <div class="desc">Used by Open Terminal Here</div>
+          <div class="name">{t('settings.terminal')}</div>
+          <div class="desc">{t('settings.terminal.desc')}</div>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="Terminal" tabindex="-1" use:roving>
-          {#each TERMINAL_CHOICES as t (t.value)}
+        <div
+          class="segmented"
+          role="radiogroup"
+          aria-label={t('settings.terminal')}
+          tabindex="-1"
+          use:roving
+        >
+          {#each TERMINAL_CHOICES as opt (opt.value)}
             <button
               role="radio"
-              data-value={t.value}
-              tabindex={ui.terminal === t.value ? 0 : -1}
-              aria-checked={ui.terminal === t.value}
-              class:sel={ui.terminal === t.value}
-              onclick={() => (ui.terminal = t.value as TerminalChoice)}
+              data-value={opt.value}
+              tabindex={ui.terminal === opt.value ? 0 : -1}
+              aria-checked={ui.terminal === opt.value}
+              class:sel={ui.terminal === opt.value}
+              onclick={() => (ui.terminal = opt.value as TerminalChoice)}
             >
-              {t.label}
+              {opt.value === 'auto' ? t('settings.terminal.auto') : opt.label}
             </button>
           {/each}
         </div>
@@ -665,15 +724,15 @@
 
       <div class="rowSplit" data-cat="Tabs">
         <div class="lbl">
-          <div class="name">Open new tabs next to current</div>
-          <div class="desc">Instead of at the end of the tab strip</div>
+          <div class="name">{t('settings.newTabs')}</div>
+          <div class="desc">{t('settings.newTabs.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.tabs.openNextToCurrent}
-          aria-label="Open new tabs next to current"
+          aria-label={t('settings.newTabs')}
           onchange={(e) =>
             (ui.tabs.openNextToCurrent = (e.currentTarget as HTMLInputElement).checked)}
         />
@@ -681,29 +740,29 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Restore tabs on launch</div>
-          <div class="desc">Reopen the last session's tabs per pane</div>
+          <div class="name">{t('settings.restoreTabs')}</div>
+          <div class="desc">{t('settings.restoreTabs.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.tabs.restoreTabs}
-          aria-label="Restore tabs on launch"
+          aria-label={t('settings.restoreTabs')}
           onchange={(e) => (ui.tabs.restoreTabs = (e.currentTarget as HTMLInputElement).checked)}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Close tab with middle click</div>
+          <div class="name">{t('settings.middleClick')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.tabs.closeOnMiddleClick}
-          aria-label="Close tab with middle click"
+          aria-label={t('settings.middleClick')}
           onchange={(e) =>
             (ui.tabs.closeOnMiddleClick = (e.currentTarget as HTMLInputElement).checked)}
         />
@@ -711,20 +770,26 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Tab width</div>
-          <div class="desc">Fit shrinks to the label; fixed is uniform</div>
+          <div class="name">{t('settings.tabWidth')}</div>
+          <div class="desc">{t('settings.tabWidth.desc')}</div>
         </div>
-        <div class="segmented" role="radiogroup" aria-label="Tab width" tabindex="-1" use:roving>
-          {#each [{ value: 'fit', label: 'Fit' }, { value: 'fixed', label: 'Fixed' }] as t (t.value)}
+        <div
+          class="segmented"
+          role="radiogroup"
+          aria-label={t('settings.tabWidth')}
+          tabindex="-1"
+          use:roving
+        >
+          {#each [{ value: 'fit', label: 'settings.tabWidth.fit' }, { value: 'fixed', label: 'settings.tabWidth.fixed' }] as const as opt (opt.value)}
             <button
               role="radio"
-              data-value={t.value}
-              tabindex={ui.tabs.tabWidth === t.value ? 0 : -1}
-              aria-checked={ui.tabs.tabWidth === t.value}
-              class:sel={ui.tabs.tabWidth === t.value}
-              onclick={() => (ui.tabs.tabWidth = t.value as TabWidth)}
+              data-value={opt.value}
+              tabindex={ui.tabs.tabWidth === opt.value ? 0 : -1}
+              aria-checked={ui.tabs.tabWidth === opt.value}
+              class:sel={ui.tabs.tabWidth === opt.value}
+              onclick={() => (ui.tabs.tabWidth = opt.value as TabWidth)}
             >
-              {t.label}
+              {t(opt.label)}
             </button>
           {/each}
         </div>
@@ -732,49 +797,49 @@
 
       <div class="rowSplit" data-cat="File Operations">
         <div class="lbl">
-          <div class="name">Confirm before deleting</div>
-          <div class="desc">Applies to Trash. Permanent deletion always asks for confirmation.</div>
+          <div class="name">{t('settings.confirmDelete')}</div>
+          <div class="desc">{t('settings.confirmDelete.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           bind:checked={prefs.fileOperations.confirmBeforeDeleting}
-          aria-label="Confirm before deleting"
+          aria-label={t('settings.confirmDelete')}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Verify after copy</div>
-          <div class="desc">Compare the copy byte for byte before reporting success</div>
+          <div class="name">{t('settings.verify')}</div>
+          <div class="desc">{t('settings.verify.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           bind:checked={prefs.fileOperations.verifyAfterCopy}
-          aria-label="Verify after copy"
+          aria-label={t('settings.verify')}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Show queue when copying or moving</div>
-          <div class="desc">Open the operations queue when a Copy or Move starts</div>
+          <div class="name">{t('settings.showQueue')}</div>
+          <div class="desc">{t('settings.showQueue.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           bind:checked={prefs.fileOperations.openQueueOnTransfer}
-          aria-label="Show queue when copying or moving"
+          aria-label={t('settings.showQueue')}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Copy buffer (KiB)</div>
+          <div class="name">{t('settings.buffer')}</div>
           <div class="desc">{COPY_BUFFER_MIN_KIB}–{COPY_BUFFER_MAX_KIB} KiB</div>
         </div>
         <input
@@ -783,7 +848,7 @@
           min={COPY_BUFFER_MIN_KIB}
           max={COPY_BUFFER_MAX_KIB}
           step="64"
-          aria-label="Copy buffer (KiB)"
+          aria-label={t('settings.buffer')}
           bind:value={prefs.fileOperations.copyBufferKiB}
           onchange={(e) => {
             const value = Number((e.currentTarget as HTMLInputElement).value);
@@ -797,15 +862,12 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Thread copy</div>
-          <div class="desc">
-            Otomatis menyesuaikan jumlah thread dengan kecepatan disk; bisa diubah langsung di
-            dialog progres
-          </div>
+          <div class="name">{t('settings.threads')}</div>
+          <div class="desc">{t('settings.threads.desc')}</div>
         </div>
         <select
           class="fontSelect"
-          aria-label="Thread copy"
+          aria-label={t('settings.threads')}
           value={String(prefs.fileOperations.copyThreads)}
           onchange={(e) =>
             (prefs.fileOperations.copyThreads = Number(
@@ -813,79 +875,78 @@
             ))}
         >
           {#each COPY_THREAD_CHOICES as n (n)}
-            <option value={String(n)}>{n === 0 ? 'Otomatis' : String(n)}</option>
+            <option value={String(n)}>{n === 0 ? t('settings.threads.auto') : String(n)}</option>
           {/each}
         </select>
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Tulis aman (flush) untuk copy</div>
-          <div class="desc">
-            Tulis tiap file ke disk sebelum dipublikasikan. Lebih lambat; Move selalu menulis aman
-            sebelum menghapus sumber
-          </div>
+          <div class="name">{t('settings.safeWrite')}</div>
+          <div class="desc">{t('settings.safeWrite.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           bind:checked={prefs.fileOperations.copySafeWrite}
-          aria-label="Tulis aman (flush) untuk copy"
+          aria-label={t('settings.safeWrite')}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Prioritas copy</div>
-          <div class="desc">Latar belakang mengalah ke aplikasi lain (CPU dan disk)</div>
+          <div class="name">{t('settings.priority')}</div>
+          <div class="desc">{t('settings.priority.desc')}</div>
         </div>
         <select
           class="fontSelect"
-          aria-label="Prioritas copy"
+          aria-label={t('settings.priority')}
           bind:value={prefs.fileOperations.copyPriority}
         >
-          <option value="normal">Normal</option>
-          <option value="background">Latar belakang</option>
+          <option value="normal">{t('settings.priority.normal')}</option>
+          <option value="background">{t('settings.priority.background')}</option>
         </select>
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">When a file already exists</div>
-          <div class="desc">Default choice offered by copy and move</div>
+          <div class="name">{t('settings.exists')}</div>
+          <div class="desc">{t('settings.exists.desc')}</div>
         </div>
         <select
           class="fontSelect"
-          aria-label="When a file already exists"
+          aria-label={t('settings.exists')}
           bind:value={prefs.fileOperations.conflictPolicy}
         >
           {#each conflictPolicies as policy (policy.value)}
-            <option value={policy.value}>{policy.label}</option>
+            <option value={policy.value}>{t(policy.label)}</option>
           {/each}
         </select>
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Preserve timestamps</div>
+          <div class="name">{t('settings.timestamps')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           bind:checked={prefs.fileOperations.preserveTimestamps}
-          aria-label="Preserve timestamps"
+          aria-label={t('settings.timestamps')}
         />
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Preserve permissions</div>
+          <div class="name">{t('settings.permissions')}</div>
           <div class="desc">
-            {permissionsSupported
-              ? 'Copy file mode bits where the platform supports it'
-              : 'Permission preservation is unsupported on this platform.'}
+            {t(
+              permissionsSupported
+                ? 'settings.permissions.desc'
+                : 'settings.permissions.unsupported',
+            )}
           </div>
         </div>
         <input
@@ -894,26 +955,26 @@
           role="switch"
           bind:checked={prefs.fileOperations.preservePermissions}
           disabled={!permissionsSupported}
-          aria-label="Preserve permissions"
+          aria-label={t('settings.permissions')}
         />
       </div>
 
       <div class="subHead" data-cat="Preview">
-        <h3>Preview</h3>
-        <p>What the preview panel renders</p>
+        <h3>{t('settings.preview')}</h3>
+        <p>{t('settings.preview.desc')}</p>
       </div>
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Open preview panel on launch</div>
-          <div class="desc">Show the Quick View panel when Ferrum starts</div>
+          <div class="name">{t('settings.previewOpen')}</div>
+          <div class="desc">{t('settings.previewOpen.desc')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.preview.openOnLaunch}
-          aria-label="Open preview panel on launch"
+          aria-label={t('settings.previewOpen')}
           onchange={(e) =>
             (ui.preview.openOnLaunch = (e.currentTarget as HTMLInputElement).checked)}
         />
@@ -921,13 +982,13 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Max text preview</div>
-          <div class="desc">Larger files show metadata only</div>
+          <div class="name">{t('settings.previewMax')}</div>
+          <div class="desc">{t('settings.previewMax.desc')}</div>
         </div>
         <div
           class="segmented"
           role="radiogroup"
-          aria-label="Max text preview"
+          aria-label={t('settings.previewMax')}
           tabindex="-1"
           use:roving
         >
@@ -948,14 +1009,14 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Syntax highlighting</div>
+          <div class="name">{t('settings.syntax')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.preview.syntaxHighlight}
-          aria-label="Syntax highlighting"
+          aria-label={t('settings.syntax')}
           onchange={(e) =>
             (ui.preview.syntaxHighlight = (e.currentTarget as HTMLInputElement).checked)}
         />
@@ -963,14 +1024,14 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Autoplay video</div>
+          <div class="name">{t('settings.autoplay')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.preview.autoplayVideo}
-          aria-label="Autoplay video"
+          aria-label={t('settings.autoplay')}
           onchange={(e) =>
             (ui.preview.autoplayVideo = (e.currentTarget as HTMLInputElement).checked)}
         />
@@ -978,14 +1039,14 @@
 
       <div class="rowSplit">
         <div class="lbl">
-          <div class="name">Read EXIF & media metadata</div>
+          <div class="name">{t('settings.metadata')}</div>
         </div>
         <input
           class="switch"
           type="checkbox"
           role="switch"
           checked={ui.preview.readMetadata}
-          aria-label="Read EXIF & media metadata"
+          aria-label={t('settings.metadata')}
           onchange={(e) =>
             (ui.preview.readMetadata = (e.currentTarget as HTMLInputElement).checked)}
         />
@@ -993,8 +1054,8 @@
       {#if isInTauri() && activity.available}
         <div class="rowSplit actBlock">
           <div class="lbl">
-            <div class="name">Activity &amp; privacy</div>
-            <div class="desc">Recent / Frequent history and what Ferrum remembers</div>
+            <div class="name">{t('settings.activity')}</div>
+            <div class="desc">{t('settings.activity.desc')}</div>
           </div>
           <div class="actCol">
             <ActivityPrivacyControls />
@@ -1005,7 +1066,7 @@
                 ui.activityOpen = true;
               }}
             >
-              Buka halaman Activity
+              {t('settings.activity.open')}
             </button>
           </div>
         </div>

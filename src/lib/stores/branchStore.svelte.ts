@@ -19,6 +19,7 @@
  * no visible gain. Selection and cursor address rows by path, so growing the
  * list never moves them.
  */
+import { t } from '../i18n/index.svelte';
 import {
   branchCancel,
   branchStart,
@@ -119,12 +120,14 @@ export class BranchStore {
     const s = this.states[paneId];
     if (!s || s.label !== undefined) return '';
     const parts: string[] = [];
-    if (s.loading) parts.push('loading… (Esc to cancel)');
-    if (s.cancelled) parts.push('cancelled, list is partial');
+    if (s.loading) parts.push(t('status.branch.loading'));
+    if (s.cancelled) parts.push(t('status.branch.cancelled'));
     if (s.truncated) {
-      parts.push(`limit of ${DEFAULT_MAX_ENTRIES.toLocaleString('en-US')} items reached`);
+      parts.push(
+        t('status.branch.truncated', { limit: DEFAULT_MAX_ENTRIES.toLocaleString('en-US') }),
+      );
     }
-    if (s.failedCount > 0) parts.push(`${s.failedCount} folder(s) could not be read`);
+    if (s.failedCount > 0) parts.push(t('status.branch.failed', { count: s.failedCount }));
     return parts.length > 0 ? ` · ${parts.join(' · ')}` : '';
   }
 

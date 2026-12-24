@@ -10,10 +10,9 @@ import type { FileEntry } from '../ipc/types';
 import type { PaneId } from '../uiState.svelte';
 import { branch } from './branchStore.svelte';
 import { recentStore } from './recentStore.svelte';
+import { t } from '../i18n/index.svelte';
 import type { SortSpec } from '../selection';
 import { RECENT_CAP, sourcesText, type RecentItem } from '../recent/recentModel';
-
-export const RECENT_LABEL = 'Recent files and folders';
 
 /**
  * FER-599: the Recent view's own sort. The Modified column carries the last-used time, so
@@ -51,7 +50,7 @@ function feed(paneId: PaneId, root: string): void {
   branch.feed(
     paneId,
     root,
-    `${RECENT_LABEL} · ${items.length} items · Backspace to go back`,
+    t('status.recent', { label: t('recent.title'), count: items.length }),
     items.map(toEntry),
     { kind: 'recent', notes: new Map(items.map((i) => [i.path, noteOf(i)])) },
   );

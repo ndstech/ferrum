@@ -1,6 +1,8 @@
 <script lang="ts">
   import FileIcon from './FileIcon.svelte';
   import ContextMenu from './ContextMenu.svelte';
+  import { t } from '../i18n/index.svelte';
+  import { errorText as describeError } from '../i18n/errors';
   import type { Row } from '../stores/paneStore.svelte';
   import { rangeToShow, visibleRange } from '../virtual';
   import { view } from '../stores/viewStore.svelte';
@@ -14,7 +16,6 @@
   import { activePane } from '../stores/panesRegistry.svelte';
   import { shell } from '../stores/shellStore.svelte';
   import { renameEntry } from '../ipc/mutations';
-  import { FsError } from '../ipc/types';
   import { activity } from '../stores/activityStore.svelte';
   import { folderSizes } from '../stores/folderSizesStore.svelte';
   import { getAction, isEnabled, labelOf, runAction, shortcutLabel } from '../actions';
@@ -322,17 +323,17 @@
     const virtual = activePane()?.virtualLocation === true;
     if (r.entry.isDir) {
       items.push({
-        label: 'Open Terminal Here',
+        label: t('action.commands.prompt'),
         run: () => void shell.openTerminalAt(r.entry.path),
       });
       items.push({
-        label: 'Open Terminal Here as Administrator',
+        label: t('action.commands.adminPrompt'),
         disabled: virtual,
         run: () => void shell.openAdminTerminalAt(r.entry.path),
       });
     }
     items.push({
-      label: 'Open in VS Code',
+      label: t('action.commands.vscode'),
       disabled: virtual,
       run: () =>
         void shell.openInVsCode(selected.has(r.entry.path) ? [...selected] : [r.entry.path]),
@@ -348,7 +349,7 @@
       const kind = r.entry.isDir ? 'folder' : 'file';
       const pinned = activity.isFavorite(r.entry.path);
       items.push({
-        label: pinned ? 'Unpin from Favorites' : 'Pin to Favorites',
+        label: t(pinned ? 'context.unpin' : 'context.pin'),
         run: () => void activity.toggleFavorite(r.entry.path, kind),
       });
     }
@@ -361,7 +362,7 @@
     items.push({ separator: true });
     if (selected.size <= 1) {
       add('file.rename');
-      items.push({ label: 'Rename inline', run: () => beginRename(r) });
+      items.push({ label: t('context.renameInline'), run: () => beginRename(r) });
     }
     add('file.delete');
     add('file.delete.permanent');
@@ -429,8 +430,8 @@
     } catch (err) {
       dialogs.open({
         kind: 'error',
-        title: 'Rename',
-        message: err instanceof FsError ? err.message : String(err),
+        title: t('title.rename'),
+        message: describeError(err),
       });
     }
   }

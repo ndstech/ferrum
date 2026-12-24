@@ -3,6 +3,8 @@
  * and the Desktop folder. Pure pane-registry orchestration so actions.ts
  * stays a thin registry and every move here is unit-testable.
  */
+import { t } from './i18n/index.svelte';
+import { errorText } from './i18n/errors';
 import { activePane, inactivePane, type PaneApi } from './stores/panesRegistry.svelte';
 import { parentOf } from './format';
 import { dialogs } from './stores/dialogStore.svelte';
@@ -110,14 +112,14 @@ export async function openDesktop(): Promise<boolean> {
   if (!pane?.openPath) return false;
   try {
     const dir = await desktopDir();
-    if (!dir) throw new Error('Desktop folder is not available on this system');
+    if (!dir) throw new Error(t('error.desktopMissing'));
     pane.openPath(dir);
     return true;
   } catch (e) {
     dialogs.open({
       kind: 'error',
-      title: 'Open Desktop Folder',
-      message: e instanceof Error ? e.message : String(e),
+      title: t('title.desktop'),
+      message: errorText(e),
     });
     return false;
   }

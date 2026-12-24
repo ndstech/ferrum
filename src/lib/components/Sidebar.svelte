@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
   import { onMount } from 'svelte';
   import ActivityDisclosure from './ActivityDisclosure.svelte';
   import { ui } from '../uiState.svelte';
@@ -70,7 +71,7 @@
   }
 
   const reasonOf = (item: ActivityItemDto): string =>
-    item.episodeCount > 1 ? `${item.episodeCount} kunjungan` : '1 kunjungan';
+    t('sidebar.visits', { count: Math.max(1, item.episodeCount) });
 
   const visibleFavorites = $derived(
     favExpanded ? activity.favorites : activity.favorites.slice(0, FAVORITES_PREVIEW),
@@ -81,11 +82,11 @@
   <div class="modeSwitch">
     <button class:sel={ui.sidebarMode === 'places'} onclick={() => (ui.sidebarMode = 'places')}>
       <Icon name="star" size={13} />
-      Places
+      {t('sidebar.places')}
     </button>
     <button class:sel={ui.sidebarMode === 'tree'} onclick={() => (ui.sidebarMode = 'tree')}>
       <Icon name="tree" size={13} />
-      Tree
+      {t('sidebar.tree')}
     </button>
   </div>
 
@@ -94,13 +95,13 @@
   {/if}
 
   {#if ui.sidebarMode === 'places'}
-    <nav class="places" aria-label="Places">
+    <nav class="places" aria-label={t('sidebar.places')}>
       {#if !activity.available}
         <div class="section">
-          <div class="sectionTitle">Favorites</div>
+          <div class="sectionTitle">{t('sidebar.favorites')}</div>
           {#if isInTauri()}
             <div class="favEmpty" role="status">
-              {favLoading ? 'Memuat…' : 'Favorites tidak tersedia'}
+              {t(favLoading ? 'sidebar.favoritesLoading' : 'sidebar.favoritesUnavailable')}
             </div>
           {:else}
             {#each mockFavorites as it (it.label)}
@@ -119,12 +120,12 @@
       {#if activity.available}
         <ActivityDisclosure onsettings={() => (ui.settingsOpen = true)} />
         {#if activity.privateSession}
-          <div class="favEmpty" role="status">Sesi privat: saran riwayat disembunyikan</div>
+          <div class="favEmpty" role="status">{t('sidebar.privateSession')}</div>
         {/if}
         <div class="section">
-          <div class="sectionTitle">Favorites</div>
+          <div class="sectionTitle">{t('sidebar.favorites')}</div>
           {#if activity.favorites.length === 0}
-            <div class="favEmpty">Ctrl+Shift+D untuk pin folder aktif</div>
+            <div class="favEmpty">{t('sidebar.pinHint')}</div>
           {:else}
             <div class="favList" class:expanded={favExpanded}>
               {#each visibleFavorites as fav (fav.path)}
@@ -147,8 +148,8 @@
                   </button>
                   <button
                     class="unpin"
-                    title={`Lepas pin ${fav.label}`}
-                    aria-label={`Lepas pin ${fav.label}`}
+                    title={t('sidebar.unpin', { name: fav.label })}
+                    aria-label={t('sidebar.unpin', { name: fav.label })}
                     onclick={() => unpinFavorite(fav)}
                   >
                     <Icon name="close" size={10} />
@@ -159,17 +160,17 @@
             {#if activity.favorites.length > FAVORITES_PREVIEW}
               <button class="favToggle" onclick={() => (favExpanded = !favExpanded)}>
                 {favExpanded
-                  ? 'Tampilkan lebih sedikit'
-                  : `Tampilkan semua (${activity.favorites.length})`}
+                  ? t('sidebar.showLess')
+                  : t('sidebar.showAll', { count: activity.favorites.length })}
               </button>
             {/if}
           {/if}
         </div>
         {#if !activity.privateSession}
-          <div class="section" role="group" aria-label="Recent">
-            <div class="sectionTitle">Recent</div>
+          <div class="section" role="group" aria-label={t('sidebar.recent')}>
+            <div class="sectionTitle">{t('sidebar.recent')}</div>
             {#if activity.recent.length === 0}
-              <div class="favEmpty" role="status">Belum ada folder yang baru dibuka</div>
+              <div class="favEmpty" role="status">{t('sidebar.noRecent')}</div>
             {/if}
             {#each activity.recent as item (item.entity.id)}
               <div class="favRow">
@@ -186,8 +187,8 @@
                 </button>
                 <button
                   class="unpin"
-                  title={`Sembunyikan ${item.entity.displayName} dari saran`}
-                  aria-label={`Sembunyikan ${item.entity.displayName} dari saran`}
+                  title={t('sidebar.hide', { name: item.entity.displayName })}
+                  aria-label={t('sidebar.hide', { name: item.entity.displayName })}
                   onclick={() => hideItem(item)}
                 >
                   <Icon name="close" size={10} />
@@ -197,16 +198,20 @@
           </div>
         {/if}
         {#if !activity.privateSession}
-          <div class="section" role="group" aria-label="Frequent">
-            <div class="sectionTitle">Frequent</div>
+          <div class="section" role="group" aria-label={t('sidebar.frequent')}>
+            <div class="sectionTitle">{t('sidebar.frequent')}</div>
             {#if activity.frequent.length === 0}
-              <div class="favEmpty" role="status">Belum ada folder yang sering dibuka</div>
+              <div class="favEmpty" role="status">{t('sidebar.noFrequent')}</div>
             {/if}
             {#each activity.frequent as item (item.entity.id)}
               <div class="favRow">
                 <button
                   class="item"
-                  title={`${item.entity.locator} · ${item.episodeCount} kunjungan / ${item.activeDays} hari`}
+                  title={t('sidebar.visitsDays', {
+                    path: item.entity.locator,
+                    visits: item.episodeCount,
+                    days: item.activeDays,
+                  })}
                   onclick={() => openActivityItem(item)}
                 >
                   <span class="row">
@@ -217,8 +222,8 @@
                 </button>
                 <button
                   class="unpin"
-                  title={`Sembunyikan ${item.entity.displayName} dari saran`}
-                  aria-label={`Sembunyikan ${item.entity.displayName} dari saran`}
+                  title={t('sidebar.hide', { name: item.entity.displayName })}
+                  aria-label={t('sidebar.hide', { name: item.entity.displayName })}
                   onclick={() => hideItem(item)}
                 >
                   <Icon name="close" size={10} />
@@ -228,35 +233,34 @@
           </div>
         {/if}
         <button class="favToggle" onclick={() => (ui.activityOpen = true)}>
-          Lihat semua Activity…
+          {t('sidebar.seeActivity')}
         </button>
       {:else}
-        <div class="section" role="group" aria-label="Activity">
-          <div class="sectionTitle">Activity</div>
+        <div class="section" role="group" aria-label={t('sidebar.activity')}>
+          <div class="sectionTitle">{t('sidebar.activity')}</div>
           <div class="favEmpty" role="status">
-            Riwayat Activity tidak tersedia (offline). Recent, Frequent, dan Favorites
-            disembunyikan.
+            {t('sidebar.activityOffline')}
           </div>
         </div>
       {/if}
-      <div class="section" role="group" aria-label="Sync & Backup">
-        <div class="sectionTitle">Sync &amp; Backup</div>
+      <div class="section" role="group" aria-label={t('sidebar.syncBackup')}>
+        <div class="sectionTitle">{t('sidebar.syncBackup')}</div>
         <button class="item" onclick={() => (ui.syncProfilesOpen = true)}>
           <span class="row">
             <span class="itemIcon"><Icon name="queue" size={15} /></span>
-            <span class="label">Sync profiles</span>
+            <span class="label">{t('sidebar.syncProfiles')}</span>
           </span>
         </button>
         {#if automationUiEnabled}
           <button class="item" onclick={() => (ui.automationOpen = true)}>
             <span class="row">
               <span class="itemIcon"><Icon name="clock" size={15} /></span>
-              <span class="label">Automation</span>
+              <span class="label">{t('sidebar.automation')}</span>
               {#if automation.attentionCount > 0}
                 <span
                   class="autoBadge"
                   data-testid="automation-badge"
-                  aria-label="{automation.attentionCount} need attention"
+                  aria-label={t('sidebar.needAttention', { count: automation.attentionCount })}
                 >
                   {automation.attentionCount}
                 </span>
@@ -264,15 +268,10 @@
             </span>
           </button>
         {:else}
-          <button
-            class="item"
-            disabled
-            aria-disabled="true"
-            title="Automation arrives in a later release"
-          >
+          <button class="item" disabled aria-disabled="true" title={t('sidebar.automationLater')}>
             <span class="row">
               <span class="itemIcon"><Icon name="clock" size={15} /></span>
-              <span class="label">Automation</span>
+              <span class="label">{t('sidebar.automation')}</span>
             </span>
           </button>
         {/if}

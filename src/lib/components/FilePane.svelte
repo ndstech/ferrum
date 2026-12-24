@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { t } from '../i18n/index.svelte';
+  import { errorText } from '../i18n/errors';
   import TabStrip from './TabStrip.svelte';
   import PaneToolbar from './PaneToolbar.svelte';
   import { crumbsOf } from '../crumbs';
@@ -48,7 +50,6 @@
   import { branch } from '../stores/branchStore.svelte';
   import {
     RECENT_DEFAULT_SORT,
-    RECENT_LABEL,
     leaveRecent,
     nextRecentSort,
     showRecent,
@@ -83,7 +84,7 @@
         // FER-75: a non-first volume or a set with missing volumes gets an explanation, with a
         // button to open the first volume, instead of a bare error.
         (p, e) => {
-          if (isMultipartError(e)) void dialogs.showMultipart(p, (e as Error).message, 'Open');
+          if (isMultipartError(e)) void dialogs.showMultipart(p, errorText(e), t('title.open'));
         },
         // FER-504: a header-encrypted archive asks for its password when
         // the pane opens it; the listing retries with what the user typed.
@@ -136,7 +137,9 @@
     if (!recentActive) recentSort = RECENT_DEFAULT_SORT;
   });
   const effSort = $derived(recentActive ? recentSort : tabSort);
-  const shownCrumbs = $derived(recentActive ? [{ label: RECENT_LABEL, path: store.path }] : crumbs);
+  const shownCrumbs = $derived(
+    recentActive ? [{ label: t('recent.title'), path: store.path }] : crumbs,
+  );
   // View pipeline (F2-15): sort the full listing, apply the Show filter
   // preset, then the query/hidden filter; reversed flips the final display
   // order. F2-18's Hide Same names filter last. Selection and cursor
@@ -170,11 +173,17 @@
   );
   const statusText = $derived(
     branchActive
-      ? (branch.stateFor(paneId)?.label ??
-          `Branch view · ${store.path} · ${branchRows.length} files${branch.noteFor(paneId)}`)
+      ? recentActive
+        ? t('status.recent', { label: t('recent.title'), count: branchRows.length })
+        : (branch.stateFor(paneId)?.label ??
+          `${t('status.branch', { path: store.path, count: branchRows.length })}${branch.noteFor(paneId)}`)
       : selected.size > 0
-        ? `${selected.size} of ${store.rows.length} selected · ${formatSize(markedBytes)}`
-        : `${store.rows.length} items`,
+        ? t('status.selected', {
+            selected: selected.size,
+            total: store.rows.length,
+            size: formatSize(markedBytes),
+          })
+        : t('status.items', { count: store.rows.length }),
   );
 
   function setSort(key: SortKey) {
@@ -591,7 +600,7 @@
           rememberPassword: archiveFetcher?.rememberPassword,
           askPassword: (p, wrong) => dialogs.askArchivePassword(p, wrong),
           showWorking: (name) => {
-            const message = `Membuka ${name} dari arsip…`;
+            const message = t('toast.opening', { name });
             toast.show(message, 600_000);
             // Clear only our own notice, never a newer unrelated toast.
             return () => {
@@ -599,7 +608,7 @@
             };
           },
           onError: (message) =>
-            dialogs.open({ kind: 'error', title: 'Open from archive', message }),
+            dialogs.open({ kind: 'error', title: t('title.openFromArchive'), message }),
         });
         return;
       }
@@ -620,7 +629,7 @@
       }
       await shellOpen(path, activity.recordingActive);
     } catch (err) {
-      handleShellError('Open', err);
+      handleShellError(t('title.open'), err);
     }
   }
 
@@ -802,7 +811,7 @@
       e.preventDefault();
       void startFileDrag(paths)
         .catch((err: unknown) => {
-          toast.show(err instanceof Error ? err.message : 'Could not start the drag', 4000);
+          toast.show(err instanceof Error ? errorText(err) : t('toast.dragFailed'), 4000);
         })
         // The drop event and this IPC reply race on the way to the page: keep the origin a
         // moment longer so a drop on the source pane is never mistaken for a foreign one.

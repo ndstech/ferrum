@@ -1,5 +1,6 @@
 <script lang="ts">
   import { formatSize } from '../format';
+  import { t } from '../i18n/index.svelte';
 
   let {
     status,
@@ -27,11 +28,16 @@
 </script>
 
 <footer class="status">
-  <span class="info">{status}{readonly ? ' · read-only' : ''}</span>
+  <span class="info">{status}{readonly ? ` · ${t('status.readOnly')}` : ''}</span>
   {#if drive}
     <span class="drive">{drive.label}</span>
     <span class="bar"><span class="fill" style:width="{usedPct}%"></span></span>
-    <span class="free">{formatSize(drive.freeBytes)} free of {formatSize(drive.totalBytes)}</span>
+    <span class="free"
+      >{t('status.freeOf', {
+        free: formatSize(drive.freeBytes),
+        total: formatSize(drive.totalBytes),
+      })}</span
+    >
   {:else if driveName}
     <span class="drive">{driveName}</span>
     <span class="bar"><span class="fill" style:width={driveW ?? '0%'}></span></span>

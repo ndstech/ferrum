@@ -2,6 +2,7 @@
   import { contextMenu } from '../stores/contextMenuStore.svelte';
   import { assignMnemonics, menuKeys } from '../dialogKit';
   import Mnemonic from './Mnemonic.svelte';
+  import { t } from '../i18n/index.svelte';
 
   /**
    * Owner token: FileList mounts one instance per pane, so only the instance
@@ -75,7 +76,7 @@
   <div
     class="menu"
     role="menu"
-    aria-label="Context menu"
+    aria-label={t('menu.context')}
     tabindex="-1"
     bind:this={menuEl}
     use:menuKeys={menuOpts}
