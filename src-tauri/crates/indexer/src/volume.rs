@@ -41,7 +41,7 @@ use windows_sys::Win32::System::Registry::{
 };
 use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN,
+    GetCurrentThread, SetThreadPriority, THREAD_MODE_BACKGROUND_BEGIN, THREAD_MODE_BACKGROUND_END,
 };
 
 const DRIVE_FIXED: u32 = 3;
@@ -594,6 +594,10 @@ impl Platform for WinPlatform {
     fn enter_background(&mut self) {
         // Lowest CPU, I/O and memory priority for this thread.
         unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN) };
+    }
+
+    fn leave_background(&mut self) {
+        unsafe { SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_END) };
     }
 
     fn log(&mut self, msg: &str) {

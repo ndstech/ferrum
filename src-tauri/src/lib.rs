@@ -36,6 +36,7 @@ pub mod disk_usage;
 pub mod disk_usage_cache;
 pub mod domain;
 pub mod drag_out;
+pub mod exit_watchdog;
 pub mod fast_scan;
 pub mod file_identity;
 pub mod file_tools;
@@ -127,6 +128,8 @@ pub fn run() {
             ipc::enqueue_dummy_op,
             ipc::cancel_operation,
             close_guard::close_ack,
+            close_guard::close_started,
+            close_guard::close_failed,
             ipc::list_operations,
             ipc::copy_control_snapshot,
             ipc::copy_control_adjust,
@@ -349,6 +352,9 @@ pub fn run() {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 close_guard::handle_close_requested(window, api);
             }
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                exit_watchdog::window_gone();
+            }
         })
         .on_page_load(|webview, payload| {
             use tauri::Manager;
@@ -500,6 +506,7 @@ pub fn run() {
             // LC-2: a run in progress stops after its current file and is recorded as
             // Interrupted; the host role is released so another instance takes over at once.
             if let tauri::RunEvent::Exit = event {
+                exit_watchdog::exiting();
                 window_state::save_now();
                 shell_integration::on_exit(app);
                 automation::commands::stop_host(app);

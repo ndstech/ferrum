@@ -62,6 +62,26 @@ describe('quit flow', () => {
     expect(h.listen).toHaveBeenCalledWith(CLOSE_EVENT, expect.any(Function));
   });
 
+  it('starts the stuck-close timer before destroying, and never waits for it', async () => {
+    h.invoke.mockImplementation((cmd: string) =>
+      cmd === 'close_started' ? new Promise(() => {}) : Promise.resolve(undefined),
+    );
+    await close();
+    expect(h.invoke).toHaveBeenCalledWith('close_started');
+    expect(h.destroy).toHaveBeenCalledTimes(1);
+    const started = h.invoke.mock.calls.findIndex((c) => c[0] === 'close_started');
+    expect(h.invoke.mock.invocationCallOrder[started]).toBeLessThan(
+      h.destroy.mock.invocationCallOrder[0],
+    );
+  });
+
+  it('does not start the timer while the confirmation is open', async () => {
+    ops.ops = new Map([['a', op('a')]]);
+    await close();
+    expect(dialogs.current?.kind).toBe('quitConfirm');
+    expect(h.invoke).not.toHaveBeenCalledWith('close_started');
+  });
+
   it('acks first, then destroys when idle', async () => {
     await close();
     expect(h.invoke).toHaveBeenCalledWith('close_ack');
@@ -157,7 +177,7 @@ describe('quit flow', () => {
     requestQuit();
     expect(dialogs.current).toBeNull();
     await p;
-    expect(h.invoke).not.toHaveBeenCalled(); // no ack while closing: Rust's escape hatch stays live
+    expect(h.invoke).not.toHaveBeenCalledWith('close_ack'); // no ack while closing: Rust's escape hatch stays live
     expect(h.destroy).toHaveBeenCalledTimes(1);
   });
 
@@ -166,6 +186,7 @@ describe('quit flow', () => {
     jobs.list = [];
     await cancelAllAndQuit(100);
     expect(h.destroy).toHaveBeenCalledTimes(1);
+    expect(h.invoke).toHaveBeenCalledWith('close_failed'); // Rust must not end the process
     await close();
     expect(h.invoke).toHaveBeenCalledWith('close_ack');
     expect(h.destroy).toHaveBeenCalledTimes(2);
