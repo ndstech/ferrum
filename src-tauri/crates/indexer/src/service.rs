@@ -50,6 +50,8 @@ pub const SERVICE_SID_TYPE_FALLBACK: ServiceSidType = ServiceSidType::Unrestrict
 const SERVICE_TYPE: ServiceType = ServiceType::OWN_PROCESS;
 const ERROR_SERVICE_DOES_NOT_EXIST: i32 = 1060;
 const ERROR_SERVICE_NOT_ACTIVE: i32 = 1062;
+/// The service is starting or already stopping.
+const ERROR_SERVICE_CANNOT_ACCEPT_CTRL: i32 = 1061;
 const ERROR_SERVICE_ALREADY_RUNNING: i32 = 1056;
 const ERROR_FAILED_SERVICE_CONTROLLER_CONNECT: i32 = 1063;
 
@@ -222,6 +224,20 @@ fn run_service() -> Result<(), String> {
     // Stop the index worker; it saves changed indexes before returning.
     index.stop.store(true, Ordering::SeqCst);
     if let Some(w) = worker {
+        // Saving a large index can outlast the SCM's patience (and `net stop`'s): report progress
+        // with a rising checkpoint until it is done.
+        let mut checkpoint = 0;
+        while !w.is_finished() {
+            checkpoint += 1;
+            let _ = handle.set_service_status(ServiceStatus {
+                checkpoint,
+                ..status(ServiceState::StopPending, ServiceControlAccept::empty(), 0)
+            });
+            let next = Instant::now() + Duration::from_secs(1);
+            while !w.is_finished() && Instant::now() < next {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
         let _ = w.join();
     }
     let exit = match &result {
@@ -349,7 +365,7 @@ pub fn install(choice: ModeChoice) -> Result<(), String> {
     let mut created = false;
     let svc = match mgr.open_service(SERVICE_NAME, access) {
         Ok(svc) => {
-            stop_and_wait(&svc, Duration::from_secs(30))?;
+            stop_and_wait(&svc, STOP_LIMIT)?;
             svc.change_config(&info)
                 .map_err(|e| format!("update service: {e}"))?;
             svc
@@ -542,20 +558,30 @@ fn set_required_privileges(
     Ok(())
 }
 
+/// Longest wait for the service to stop. An older version saves its indexes at background speed,
+/// which can take minutes on a large disk.
+const STOP_LIMIT: Duration = Duration::from_secs(180);
+
 fn stop_and_wait(svc: &windows_service::service::Service, max: Duration) -> Result<(), String> {
-    match svc.stop() {
-        Ok(_) => {}
-        Err(windows_service::Error::Winapi(e))
-            if e.raw_os_error() == Some(ERROR_SERVICE_NOT_ACTIVE) => {}
-        Err(e) => return Err(format!("stop: {e}")),
-    }
     let start = Instant::now();
     loop {
         let st = svc
             .query_status()
             .map_err(|e| format!("query status: {e}"))?;
-        if st.current_state == ServiceState::Stopped {
-            return Ok(());
+        match st.current_state {
+            ServiceState::Stopped => return Ok(()),
+            // Asked before (e.g. by the installer's `net stop`, which gave up): just wait.
+            ServiceState::StopPending => {}
+            _ => match svc.stop() {
+                Ok(_) => {}
+                // Not active: seen as stopped next time. Starting: asked again next time.
+                Err(windows_service::Error::Winapi(e))
+                    if matches!(
+                        e.raw_os_error(),
+                        Some(ERROR_SERVICE_NOT_ACTIVE | ERROR_SERVICE_CANNOT_ACCEPT_CTRL)
+                    ) => {}
+                Err(e) => return Err(format!("stop: {e}")),
+            },
         }
         if start.elapsed() >= max {
             return Err("service did not stop in time".into());
@@ -571,7 +597,7 @@ pub fn stop() -> Result<(), String> {
         SERVICE_NAME,
         ServiceAccess::STOP | ServiceAccess::QUERY_STATUS,
     ) {
-        Ok(svc) => stop_and_wait(&svc, Duration::from_secs(30)),
+        Ok(svc) => stop_and_wait(&svc, STOP_LIMIT),
         Err(e) if is_missing(&e) => Ok(()),
         Err(e) => Err(format!("open service: {e}")),
     }
@@ -587,7 +613,7 @@ pub fn uninstall(purge_data: bool) -> Result<(), String> {
         Ok(svc) => {
             // Delete even if the stop timed out: the SCM removes the entry
             // once the process exits.
-            let stopped = stop_and_wait(&svc, Duration::from_secs(30));
+            let stopped = stop_and_wait(&svc, STOP_LIMIT);
             svc.delete().map_err(|e| format!("delete: {e}"))?;
             if let Err(e) = stopped {
                 println!("warning: {e}; service marked for deletion");

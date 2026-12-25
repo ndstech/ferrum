@@ -82,17 +82,18 @@ pub fn handle_close_requested<R: tauri::Runtime>(
     window: &tauri::Window<R>,
     api: &tauri::CloseRequestApi,
 ) {
-    use tauri::Emitter;
+    use tauri::{Emitter, Manager};
     if window.label() != "main" {
         return;
     }
     match with_state(|s| s.on_close_requested(Instant::now())) {
-        CloseDecision::Allow => {}
+        CloseDecision::Allow => crate::exit_watchdog::closing(window.app_handle()),
         CloseDecision::HoldSilently => api.prevent_close(),
         CloseDecision::Hold { seq } => {
             if window.emit_to("main", CLOSE_EVENT, ()).is_err() {
                 // Cannot even notify the frontend: do not trap the user (close proceeds natively).
                 with_state(|s| s.on_ack());
+                crate::exit_watchdog::closing(window.app_handle());
                 return;
             }
             api.prevent_close();
@@ -100,6 +101,7 @@ pub fn handle_close_requested<R: tauri::Runtime>(
             std::thread::spawn(move || {
                 std::thread::sleep(ACK_TIMEOUT);
                 if with_state(|s| s.on_timeout(seq)) {
+                    crate::exit_watchdog::closing(w.app_handle());
                     let _ = w.destroy();
                 }
             });
@@ -114,6 +116,24 @@ pub fn close_ack<R: tauri::Runtime>(webview: tauri::Webview<R>) {
         return;
     }
     with_state(|s| s.on_ack());
+}
+
+/// The frontend decided to close and destroys the window next: from here on a stuck close ends the
+/// process (see `exit_watchdog`).
+#[tauri::command]
+pub fn close_started<R: tauri::Runtime>(webview: tauri::Webview<R>) {
+    use tauri::Manager;
+    if webview.label() == "main" {
+        crate::exit_watchdog::closing(webview.app_handle());
+    }
+}
+
+/// Destroying the window failed; it stays open and usable.
+#[tauri::command]
+pub fn close_failed<R: tauri::Runtime>(webview: tauri::Webview<R>) {
+    if webview.label() == "main" {
+        crate::exit_watchdog::cancelled();
+    }
 }
 
 #[cfg(test)]

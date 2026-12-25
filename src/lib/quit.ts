@@ -40,10 +40,15 @@ export function activeWorkCount(): number {
 /** Close the main window for good (no `close-requested`); the runtime exits when the last window closes. */
 export async function quitApp(): Promise<void> {
   if (!isInTauri()) return;
+  // Not awaited: it only starts Rust's timer that ends the process when the close gets stuck.
+  void Promise.resolve(invoke('close_started')).catch((e) =>
+    console.warn('[quit] close_started failed', e),
+  );
   try {
     await getCurrentWindow().destroy();
   } catch (e) {
     console.warn('[quit] window destroy failed', e);
+    void Promise.resolve(invoke('close_failed')).catch(() => {}); // stop the timer again
     quitting = false; // never lock the user in: a later close / file.quit may try again
   }
 }

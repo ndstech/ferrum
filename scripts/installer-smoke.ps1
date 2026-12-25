@@ -183,10 +183,31 @@ try {
   if ($InstallerB) {
     if (-not $VersionB) { Fail-Now 'VersionB is required with InstallerB' }
     $stateBefore = Get-ServiceState
+    # A service that is slow to stop keeps ferrum-indexer.exe locked (`net stop` gives up before).
+    # Stand in for it: hold the file for 45 s and expect the installer to wait and replace it.
+    $indexer = Join-Path $InstallDir 'ferrum-indexer.exe'
+    [IO.File]::SetLastWriteTimeUtc($indexer, [datetime]'2001-01-01') 2>$null
+    $marked = (Get-Item $indexer).LastWriteTimeUtc.Year -eq 2001
+    $holder = Start-Job -ArgumentList $indexer {
+      param($path)
+      $f = [IO.File]::Open($path, 'Open', 'Read', 'Read')
+      'held'
+      Start-Sleep -Seconds 45
+      $f.Dispose()
+    }
+    $held = Wait-Until { @(Receive-Job $holder -Keep) -contains 'held' } 20
+    Check 'upgrade: old ferrum-indexer.exe marked and held open' ($marked -and $held) "marked=$marked held=$held"
+    $upgradeTime = [Diagnostics.Stopwatch]::StartNew()
     $rc = Run-Installer $InstallerB "upgrade to B ($VersionB)"
+    $upgradeSeconds = [math]::Round($upgradeTime.Elapsed.TotalSeconds)
     Check 'upgrade: installer exit code 0' ($rc -eq 0) "exit $rc"
     if ($rc -ne 0) { Fail-Now 'upgrade failed, aborting' }
     Verify-Install $VersionB 'upgrade'
+    Remove-Job $holder -Force
+    Check 'upgrade: installer waited for the file' ($upgradeSeconds -ge 35) "$upgradeSeconds s"
+    $stamp = (Get-Item $indexer).LastWriteTimeUtc
+    Check 'upgrade: ferrum-indexer.exe replaced although it was in use' ($stamp.Year -ne 2001) "modified $stamp"
+    $null = Wait-Until { (Get-ServiceState) -eq 'RUNNING' } 30
     $stateAfter = Get-ServiceState
     Check 'upgrade: service state not worse than before' ($stateBefore -ne 'RUNNING' -or $stateAfter -eq 'RUNNING') "before=$stateBefore after=$stateAfter"
   } else {
