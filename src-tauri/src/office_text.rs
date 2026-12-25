@@ -540,7 +540,8 @@ fn eocd_facts<R: Read + Seek>(
         let (e, c) = best.unwrap_or((0, 0));
         best = Some((e.max(entries), c.max(cd)));
     };
-    let mut zip64: Vec<u64> = Vec::new(); // EOCD offsets with a ZIP64 locator in front
+    // Candidates that may be ZIP64: (EOCD offset, entries, CD size, CD offset).
+    let mut zip64: Vec<(u64, u64, u64, u64)> = Vec::new();
     let mut too_many = false;
     scan_records(reader, (0, len), EOCD, 22, deadline, stop, |off, b| {
         let entries = le16(b, 10);
@@ -551,16 +552,13 @@ fn eocd_facts<R: Read + Seek>(
         if off + 22 + comment > len {
             return;
         }
-        if entries == 0xFFFF || cd_offset == 0xFFFF_FFFF {
-            if off >= 20 {
-                if zip64.len() < MAX_ZIP64_CANDIDATES {
-                    zip64.push(off);
-                } else {
-                    too_many = true;
-                }
+        // The crate's `may_be_zip64`: any one saturated field sends it to the ZIP64 locator.
+        if (entries == 0xFFFF || cd_size == 0xFFFF_FFFF || cd_offset == 0xFFFF_FFFF) && off >= 20 {
+            if zip64.len() < MAX_ZIP64_CANDIDATES {
+                zip64.push((off, entries, cd_size, cd_offset));
+            } else {
+                too_many = true;
             }
-            // Without a usable locator the crate reads it as a classic EOCD: count it too.
-            count(entries, cd_size);
             return;
         }
         // Same as the crate: a non-empty zip32 CD must start before its EOCD.
@@ -572,11 +570,15 @@ fn eocd_facts<R: Read + Seek>(
     if too_many {
         return Err(OfficeError::Limit("jumlah entri zip"));
     }
-    for eocd_off in zip64 {
+    for (eocd_off, entries, cd_size, cd_offset) in zip64 {
         let locator_off = eocd_off - 20;
         let mut loc = [0u8; 20];
         read_exact_at(reader, locator_off, &mut loc)?;
         if &loc[..4] != LOCATOR {
+            // Without a locator the crate reads it as a classic EOCD.
+            if entries == 0 || cd_offset < eocd_off {
+                count(entries, cd_size);
+            }
             continue;
         }
         let eocd64_from = le64(&loc, 8);
@@ -648,7 +650,8 @@ impl<'s, R: Read + Seek> Package<'s, R> {
             if raw.encrypted() {
                 return Err(OfficeError::Encrypted);
             }
-            names.insert(raw.name().to_ascii_lowercase(), i);
+            let name = raw.name().map_err(|_| OfficeError::Corrupt)?;
+            names.insert(name.to_ascii_lowercase(), i);
         }
         Ok(Self {
             zip,

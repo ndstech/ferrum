@@ -102,6 +102,15 @@ impl ZipProvider {
     }
 }
 
+/// Member name from the central directory (UTF-8 when valid, else CP437), readable without
+/// decrypting; `None` when `index` is out of range or the name cannot be decoded.
+pub(crate) fn member_name(
+    archive: &zip::ZipArchive<BufReader<File>>,
+    index: usize,
+) -> Option<String> {
+    Some(archive.name_for_index(index)?.ok()?.into_owned())
+}
+
 /// True when the zip error is the structured "password required" refusal —
 /// metadata reads degrade instead of failing the whole operation.
 fn is_password_error(e: &zip::result::ZipError) -> bool {
@@ -205,15 +214,23 @@ fn list_from(
     for i in 0..archive.len() {
         let opened = archive.by_index(i);
         let opened = opened.map(|file| {
+            let name = file.name().map(std::borrow::Cow::into_owned);
             (
-                file.name().to_owned(),
+                name,
                 file.is_dir(),
                 if file.is_dir() { 0 } else { file.size() },
                 zip_entry_mtime_ms(&file),
             )
         });
         let meta = match opened {
-            Ok(meta) => meta,
+            Ok((name, is_dir, size, modified)) => (
+                name.map_err(|e| {
+                    ArchiveError::new(ArchiveErrorCode::CorruptArchive, e.to_string())
+                })?,
+                is_dir,
+                size,
+                modified,
+            ),
             Err(e) => {
                 if !is_password_error(&e) {
                     return Err(ArchiveError::new(
@@ -221,14 +238,14 @@ fn list_from(
                         e.to_string(),
                     ));
                 }
-                let Some(raw) = archive.name_for_index(i) else {
+                let Some(name) = member_name(&archive, i) else {
                     return Err(ArchiveError::new(
                         ArchiveErrorCode::CorruptArchive,
                         e.to_string(),
                     ));
                 };
-                let name = raw.to_owned();
-                (name.clone(), name.ends_with('/'), 0, None)
+                let is_dir = name.ends_with('/');
+                (name, is_dir, 0, None)
             }
         };
         let (raw, is_dir, size, modified) = meta;
@@ -306,6 +323,7 @@ fn read_from(
         ));
     }
 
+    let encrypted = zip_file.encrypted();
     let mut remaining = request.max_bytes;
     let mut buf = [0u8; 64 * 1024];
     let mut truncated = false;
@@ -318,6 +336,11 @@ fn read_from(
                 .read(&mut probe)
                 .map_err(|e| ArchiveError::new(ArchiveErrorCode::CorruptArchive, e.to_string()))?
                 == 1;
+            // An encrypted member is authenticated only at its end: a prefix is returned
+            // only after the whole member has checked out.
+            if truncated && encrypted {
+                authenticate_rest(&mut zip_file, request.max_bytes.saturating_add(1))?;
+            }
             break;
         }
         let n = zip_file
@@ -330,6 +353,29 @@ fn read_from(
         remaining -= n as u64;
     }
     Ok(truncated)
+}
+
+/// Read (and discard) the rest of an encrypted member so that its authentication code is
+/// checked. `decoded` bytes were already read. Bounded by the per-entry extract limit and
+/// stopped by the cancel token.
+fn authenticate_rest(source: &mut impl Read, mut decoded: u64) -> Result<(), ArchiveError> {
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        crate::archive_contract::check_cancelled()?;
+        let n = source
+            .read(&mut buf)
+            .map_err(|e| ArchiveError::new(ArchiveErrorCode::CorruptArchive, e.to_string()))?;
+        if n == 0 {
+            return Ok(());
+        }
+        decoded = decoded.saturating_add(n as u64);
+        if decoded > crate::archive_extract::MAX_ENTRY_BYTES {
+            return Err(ArchiveError::new(
+                ArchiveErrorCode::LimitExceeded,
+                "Encrypted member is too large to authenticate",
+            ));
+        }
+    }
 }
 
 impl ArchiveProvider for ZipProvider {
@@ -397,7 +443,7 @@ impl ArchiveProvider for ZipProvider {
             .map(|i| {
                 // The central-directory name, readable without decrypting: an encrypted member
                 // must reach the password-aware read below, not fail here as "corrupt" (FER-575).
-                archive.name_for_index(i).map(str::to_owned).ok_or_else(|| {
+                member_name(&archive, i).ok_or_else(|| {
                     ArchiveError::new(ArchiveErrorCode::CorruptArchive, "missing member name")
                 })
             })
@@ -418,8 +464,8 @@ impl ArchiveProvider for ZipProvider {
                 e.member_path = Some(name.clone());
                 e
             })?;
-            // Encrypted members: metadata degrades to central-directory name
-            // only; quotas then hold at stream time via the runtime writer.
+            // Encrypted members: the declared sizes are read raw (no password) so preflight
+            // can refuse an oversized archive; the runtime writer still enforces the quotas.
             let opened = archive.by_index(i);
             let opened = opened.map(|zf| {
                 (
@@ -442,17 +488,17 @@ impl ArchiveProvider for ZipProvider {
                             e.to_string(),
                         ));
                     }
-                    let raw = archive.name_for_index(i).ok_or_else(|| {
+                    let raw = archive.by_index_raw(i).map_err(|e| {
                         ArchiveError::new(ArchiveErrorCode::CorruptArchive, e.to_string())
                     })?;
                     (
-                        if raw.ends_with('/') {
+                        if name.ends_with('/') {
                             EntryKind::Directory
                         } else {
                             EntryKind::File
                         },
-                        None,
-                        None,
+                        Some(raw.size()),
+                        Some(raw.compressed_size()),
                         None,
                     )
                 }
@@ -518,6 +564,13 @@ impl ArchiveProvider for ZipProvider {
             })
         };
 
+        // Stream by the index each name came from. Names that decode to the same text are
+        // already refused by preflight (path collision).
+        let index_of: std::collections::HashMap<&str, usize> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| (name.as_str(), i))
+            .collect();
         let archive_cell = std::cell::RefCell::new(&mut archive);
         let result = crate::archive_extract::extract(
             &plan,
@@ -530,7 +583,7 @@ impl ArchiveProvider for ZipProvider {
                 // archive, so the decoded stream is piped to the staging
                 // writer while the borrow is alive.
                 let mut guard = archive_cell.borrow_mut();
-                let index = guard.index_for_name(&planned.raw_name).ok_or_else(|| {
+                let index = *index_of.get(planned.raw_name.as_str()).ok_or_else(|| {
                     ArchiveError::new(ArchiveErrorCode::Io, "member vanished mid-extract")
                 })?;
                 let mut zf = open_member(&mut guard, index, request.password.as_deref())?;

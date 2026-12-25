@@ -93,7 +93,7 @@ fn check_large(path: &Path) -> Result<()> {
     let mut archive = ZipArchive::new(File::open(path)?)?;
     assert_eq!(archive.len(), 1);
     let mut entry = archive.by_index(0)?;
-    assert_eq!(entry.name(), "repeat.bin");
+    assert_eq!(entry.name()?, "repeat.bin");
     let mut buf = [0; 8192];
     let mut total = 0;
     loop {
@@ -117,7 +117,7 @@ fn zip_check(path: &Path, name: &str, expected: &[u8], password: bool) -> Result
     } else {
         archive.by_index(0)?
     };
-    assert_eq!(member.name(), name);
+    assert_eq!(member.name()?, name);
     let output = path.with_extension("out");
     let bytes = copy_count(
         &mut member,
@@ -275,7 +275,8 @@ fn main() -> Result<()> {
     let mut flipped = fs::read(&normal_zip)?;
     let data_offset = ZipArchive::new(File::open(&normal_zip)?)?
         .by_index(0)?
-        .data_start() as usize;
+        .data_start()
+        .ok_or("missing data offset")? as usize;
     flipped[data_offset] ^= 0x80;
     let damaged_zip = destination.join("damaged-payload.zip");
     fs::write(&damaged_zip, flipped)?;
@@ -318,7 +319,9 @@ fn main() -> Result<()> {
     zip_create(&slip_zip, "../outside.txt", TEXT, false)?;
     seven_create(&slip_seven, "../outside.txt", TEXT, false)?;
     assert_eq!(
-        ZipArchive::new(File::open(&slip_zip)?)?.by_index(0)?.name(),
+        ZipArchive::new(File::open(&slip_zip)?)?
+            .by_index(0)?
+            .name()?,
         "../outside.txt"
     );
     assert_eq!(

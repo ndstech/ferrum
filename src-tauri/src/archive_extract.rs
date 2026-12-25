@@ -21,7 +21,7 @@ const RATIO_WARNING: u64 = 100;
 // Request limits can tighten these ceilings, never raise them.
 const MAX_ENTRIES: u64 = 10_000;
 const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
-const MAX_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
+pub(crate) const MAX_ENTRY_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_DEPTH: u32 = 32;
 const MAX_NAME_BYTES: usize = 4 * 1024;
 const MAX_NAME_METADATA_BYTES: usize = 16 * 1024 * 1024;
@@ -728,6 +728,9 @@ where
     };
 
     let result = (|| -> Result<(), ArchiveError> {
+        // Decoded bytes of the whole job: `max_total_bytes` also holds for entries whose
+        // declared size is unknown or wrong. Each entry is streamed once, so counted once.
+        let mut total = 0u64;
         'entries: for entry in &plan.entries {
             if cancelled() {
                 return Err(error(ArchiveErrorCode::Cancelled, "Extraction cancelled"));
@@ -809,7 +812,6 @@ where
             };
 
             let quota_failure = {
-                let mut total = 0u64;
                 let mut writer = QuotaWriter {
                     output: &mut file,
                     entry_bytes: 0,
