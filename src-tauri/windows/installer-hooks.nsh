@@ -11,6 +11,8 @@
 ;   Settings > Indexer says why.
 ; - The mode is applied only when no valid config exists yet (`install --mode-if-new`), also for
 ;   `/INDEXERMODE=high_performance|shared`. Silent/passive installs default to `shared`.
+; - The exe is replaced only once the old service process has let go of it: NSIS skips a locked
+;   file without an error in a silent install, and the old version would stay.
 ; - A failing service step never aborts the Ferrum install.
 ; The "Delete the application data" checkbox of the uninstaller also removes the indexer files
 ; in C:\ProgramData\Ferrum.
@@ -54,9 +56,55 @@
   Pop $0
 !macroend
 
+; Wait until ferrum-indexer.exe can be replaced: `net stop` gives up while the service is still
+; saving its indexes (minutes on a large disk). After 180 s the locked exe is moved aside (Windows
+; allows renaming a running exe) so the new one can be installed. MOVE = 0 (uninstall): only wait,
+; the exe is still needed to purge its data.
+!macro FER474_WAIT_UNLOCKED MOVE
+  Push $0
+  Push $1
+  ${If} ${FileExists} "$INSTDIR\ferrum-indexer.exe"
+    StrCpy $1 0
+    ${Do}
+      ClearErrors
+      FileOpen $0 "$INSTDIR\ferrum-indexer.exe" a
+      ${IfNot} ${Errors}
+        FileClose $0
+        ${Break}
+      ${EndIf}
+      ${If} $1 = 0
+        DetailPrint "FerrumIndexer: waiting for the service to finish"
+      ${EndIf}
+      ${If} $1 >= 180
+        !if ${MOVE} = 1
+          DetailPrint "FerrumIndexer: still in use, moving the old file aside"
+          GetTempFileName $0 "$INSTDIR"
+          Delete $0
+          ClearErrors
+          Rename "$INSTDIR\ferrum-indexer.exe" $0
+          ${If} ${Errors}
+            DetailPrint "FerrumIndexer: the old file could not be moved; the old version stays"
+          ${Else}
+            Delete /REBOOTOK $0
+          ${EndIf}
+        !else
+          DetailPrint "FerrumIndexer: still in use"
+        !endif
+        ${Break}
+      ${EndIf}
+      Sleep 1000
+      IntOp $1 $1 + 1
+    ${Loop}
+  ${EndIf}
+  ClearErrors
+  Pop $1
+  Pop $0
+!macroend
+
 !macro NSIS_HOOK_PREINSTALL
   ; Upgrade/reinstall over a running service: release ferrum-indexer.exe before files are copied.
   !insertmacro FER474_STOP_SERVICE
+  !insertmacro FER474_WAIT_UNLOCKED 1
 !macroend
 
 !macro NSIS_HOOK_POSTINSTALL
@@ -164,6 +212,7 @@
 !macro NSIS_HOOK_PREUNINSTALL
   ; Stop + delete the service with System32 tools before its exe is deleted.
   !insertmacro FER474_STOP_SERVICE
+  !insertmacro FER474_WAIT_UNLOCKED 0
   DetailPrint "FerrumIndexer: removing service"
   nsExec::Exec '"$SYSDIR\sc.exe" delete FerrumIndexer'
   Pop $0

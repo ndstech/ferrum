@@ -105,6 +105,9 @@ pub trait Platform: Send {
     fn memory_budget(&self) -> u64;
     /// Called once on the worker thread (Windows: THREAD_MODE_BACKGROUND).
     fn enter_background(&mut self) {}
+    /// Called once when the worker stops, before it saves: whoever stops the service waits for
+    /// this (an upgrade cannot replace the exe before), so it must not run at background speed.
+    fn leave_background(&mut self) {}
     fn log(&mut self, msg: &str);
 }
 
@@ -1289,6 +1292,7 @@ pub fn run(platform: &mut dyn Platform, shared: &IndexShared, t: Timings) {
             std::thread::sleep(Duration::from_millis(20).min(t.poll));
         }
     }
+    platform.leave_background();
     if shared.epoch() == epoch {
         for s in &mut slots {
             if let SlotState::Ready(live) = &s.state

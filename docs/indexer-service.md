@@ -285,6 +285,12 @@ sesaat (DoS ringan, diterima).
 `--purge-data` hanya menghapus file milik service (`indexer.conf`, `.tmp`, log) dan direktori bila kosong, dan
 menolak kalau direktori tidak tepercaya.
 
+**Service yang lambat berhenti.** Saat berhenti, service menyimpan indeks yang berubah. Sejak 0.2.14 penyimpanan itu
+berjalan dengan prioritas normal dan melaporkan kemajuan (`checkpoint`) ke SCM; versi sebelumnya memakai prioritas
+background, sehingga `net stop` bisa menyerah lebih dulu. Karena itu installer NSIS menunggu sampai
+`ferrum-indexer.exe` bisa ditulis (maksimal 180 detik), lalu mencoba memindahkan file lama ke samping kalau masih terkunci.
+Tanpa itu NSIS diam-diam melewati file yang terkunci pada instalasi silent.
+
 Perubahan `tauri.conf.json` dibuat minimal: `bundle.windows.nsis.installerHooks` dan `bundle.windows.wix`
 (`fragmentPaths`, `componentGroupRefs`).
 

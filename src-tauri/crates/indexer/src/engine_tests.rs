@@ -233,6 +233,11 @@ impl Platform for FakePlatform {
     fn profiles_changed(&mut self) -> bool {
         std::mem::take(&mut self.0.lock().unwrap().profiles_flag)
     }
+    fn leave_background(&mut self) {
+        let mut w = self.0.lock().unwrap();
+        let saved = w.saved.len();
+        w.logs.push(format!("foreground, {saved} saved"));
+    }
     fn log(&mut self, msg: &str) {
         self.0.lock().unwrap().logs.push(msg.to_owned());
     }
@@ -967,6 +972,42 @@ fn ready(_: &World, s: &IndexShared) -> bool {
     s.status()
         .first()
         .is_some_and(|v| v.state == VolumeState::Ready)
+}
+
+#[test]
+fn stopping_leaves_background_priority_before_the_last_save() {
+    // An upgrade waits for this save; at background speed it took longer than `net stop` waits.
+    let w = Arc::new(Mutex::new(World::new()));
+    let shared = IndexShared::new(Mode::HighPerformance);
+    let t = Timings {
+        save_every: Duration::from_secs(3600),
+        ..fast()
+    };
+    let (w2, s2) = (w.clone(), shared.clone());
+    let h = std::thread::spawn(move || run(&mut FakePlatform(w2), &s2, t));
+    let wait = |entries: u64| {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        while !(ready(&w.lock().unwrap(), &shared) && shared.status()[0].entries == entries) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait(7);
+    {
+        let mut g = w.lock().unwrap();
+        g.saved.clear();
+        g.change(40, file(1, ROOT, "x.txt", 5, 1), reason::FILE_CREATE);
+    }
+    wait(8);
+    shared.stop.store(true, Ordering::SeqCst);
+    h.join().unwrap();
+    let g = w.lock().unwrap();
+    assert!(
+        g.logs.iter().any(|l| l == "foreground, 0 saved"),
+        "{:?}",
+        g.logs
+    );
+    assert!(g.saved.contains_key(&'C'), "saved while stopping");
 }
 
 #[test]
