@@ -752,9 +752,9 @@ fn mtime_for_path(disk_path: &Path) -> (Option<zip::DateTime>, Option<u32>) {
 }
 
 fn options_for_entry(
-    base: zip::write::FullFileOptions<'static>,
+    base: zip::write::FullFileOptions<'static, 'static>,
     disk_path: &Path,
-) -> zip::write::FullFileOptions<'static> {
+) -> zip::write::FullFileOptions<'static, 'static> {
     let (dt, unix_secs) = mtime_for_path(disk_path);
     let mut options = base;
     if let Some(dt) = dt {
@@ -763,7 +763,7 @@ fn options_for_entry(
     if let Some(secs) = unix_secs {
         let mut extra = vec![0x01]; // flags: mod_time present
         extra.extend_from_slice(&secs.to_le_bytes());
-        let _ = options.add_extra_data(0x5455, extra.into_boxed_slice(), false);
+        let _ = options.add_extra_field(0x5455, extra.into_boxed_slice(), false);
     }
     options
 }
@@ -1104,8 +1104,8 @@ pub fn test_zip_progress(
     };
     for i in 0..archive.len() {
         crate::archive_contract::check_cancelled()?;
-        let member_path = match archive.name_for_index(i) {
-            Some(name) => MemberPath::parse(name)
+        let member_path = match archive.name_for_index(i).and_then(Result::ok) {
+            Some(name) => MemberPath::parse(&name)
                 .unwrap_or_else(|_| MemberPath::parse(&format!("entry-{i}")).unwrap()),
             None => MemberPath::parse(&format!("entry-{i}")).unwrap(),
         };
@@ -1961,7 +1961,7 @@ mod edge_tests {
     fn members(zip_path: &Path) -> Vec<String> {
         let mut a = zip::ZipArchive::new(File::open(zip_path).unwrap()).unwrap();
         let mut names: Vec<String> = (0..a.len())
-            .map(|i| a.by_index(i).unwrap().name().to_owned())
+            .map(|i| a.by_index(i).unwrap().name().unwrap().into_owned())
             .collect();
         names.sort();
         names

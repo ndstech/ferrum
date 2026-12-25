@@ -133,7 +133,7 @@ fn cancelled() -> ArchiveError {
 
 fn compress(
     job: &Job,
-    options: &zip::write::FullFileOptions<'static>,
+    options: &zip::write::FullFileOptions<'static, 'static>,
     open: Opener<'_>,
     stop: &AtomicBool,
 ) -> Result<Compressed, ArchiveError> {
@@ -205,7 +205,7 @@ impl Pool {
     pub(super) fn start<'scope, 'env>(
         scope: &'scope Scope<'scope, 'env>,
         config: Config<'env>,
-        options: &zip::write::FullFileOptions<'static>,
+        options: &zip::write::FullFileOptions<'static, 'static>,
     ) -> Option<Pool> {
         if config.threads < 2 {
             return None;

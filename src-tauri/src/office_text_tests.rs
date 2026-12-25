@@ -778,7 +778,7 @@ fn o2b_a_small_fake_eocd_in_the_comment_does_not_hide_the_real_one() {
     fake.extend_from_slice(&0u32.to_le_bytes());
     fake.extend_from_slice(&0u16.to_le_bytes());
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
-    w.set_raw_comment(fake.into_boxed_slice());
+    w.set_raw_comment(fake.into_boxed_slice()).unwrap();
     w.start_file(
         "word/document.xml",
         zip::write::SimpleFileOptions::default(),

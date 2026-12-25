@@ -229,3 +229,10 @@ Enter / klik ganda pada file di dalam arsip (`...\arsip.rar\docs\a.pdf`) memangg
 
 - Pack ZIP mengompresi file kecil (<= 16 MiB) di beberapa thread; satu penulis menyusunnya sesuai urutan sumber. Arsipnya sama byte demi byte dengan hasil satu thread (diuji untuk semua level dan beberapa jumlah thread). File lebih besar, folder, dan entri di atas offset 4 GiB tetap dikerjakan penulis seperti sebelumnya.
 - Data terkompresi yang ditahan di memori paling banyak 256 MiB. Thread: paling banyak 8 dan satu core dibiarkan bebas, mengikuti jumlah thread salin di Settings dan anggaran worker global (hard disk: paling banyak 2); prioritas "background" memakai satu thread. Cara ukur dan angka: `docs/benchmarks.md`.
+
+## P9 — Upgrade `zip` 4.6.1 ke 9.10.1 (Desember 2026)
+
+- GHSA-8hxf-qr8p-62x4: di 4.6.1 entri AES yang dipalsukan tanpa password (berakhir lebih awal) lolos Read, Test, dan Extract. Sekarang ditolak.
+- GHSA-m665-v7pm-7grj dan GHSA-q7v9-x93c-xqv3: Ferrum hanya memakai `ZipArchive` (central directory) dan tidak memanggil `extract()` milik crate; regresinya ada di `src-tauri/tests/archive_zip_differential.rs`.
+- Fitur: `deflate-flate2` (backend `miniz_oxide` dari dependensi `flate2`, sama seperti sebelumnya) dan `aes-crypto`. Versi tetap dikunci `=`.
+- Nama entri: UTF-8 bila valid, selain itu CP437 (bit flag UTF-8 tidak lagi menentukan).

@@ -648,7 +648,8 @@ impl<'s, R: Read + Seek> Package<'s, R> {
             if raw.encrypted() {
                 return Err(OfficeError::Encrypted);
             }
-            names.insert(raw.name().to_ascii_lowercase(), i);
+            let name = raw.name().map_err(|_| OfficeError::Corrupt)?;
+            names.insert(name.to_ascii_lowercase(), i);
         }
         Ok(Self {
             zip,
