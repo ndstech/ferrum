@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.14
+
+See [docs/release/v0.2.14/CHANGELOG.md](docs/release/v0.2.14/CHANGELOG.md). Release notes: [docs/release/v0.2.14/RELEASE-NOTES.md](docs/release/v0.2.14/RELEASE-NOTES.md).
+
 ## 0.2.13
 
 See [docs/release/v0.2.13/CHANGELOG.md](docs/release/v0.2.13/CHANGELOG.md). Release notes: [docs/release/v0.2.13/RELEASE-NOTES.md](docs/release/v0.2.13/RELEASE-NOTES.md).
