@@ -376,6 +376,98 @@ fn empty_aes_entry_with_a_wrong_authentication_code_is_refused() {
     assert_refused(&Case::new(&bytes));
 }
 
+// ------------------------------------- quotas of encrypted entries ---
+
+/// AES entries `a.bin`, `b.bin` of the given size.
+fn two_aes_entries(size: usize) -> Vec<u8> {
+    let mut w = ZipWriter::new(Cursor::new(Vec::new()));
+    for name in ["a.bin", "b.bin"] {
+        w.start_file(
+            name,
+            stored().with_aes_encryption(AesMode::Aes256, PASSWORD),
+        )
+        .unwrap();
+        w.write_all(&vec![7u8; size]).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+/// The declared sizes are readable without the password: refused at preflight, so not even
+/// the first entry is written.
+#[test]
+fn aes_entries_over_the_total_limit_are_refused_before_writing() {
+    let case = Case::new(&two_aes_entries(600));
+    let refused = case.extract_with(Some(PASSWORD), 1000).unwrap_err();
+    assert_eq!(refused.code, Code::LimitExceeded);
+    case.assert_nothing_extracted();
+}
+
+/// Declared sizes that lie (too small) get past preflight but never past the total limit.
+#[test]
+fn aes_entry_with_a_lying_size_stays_within_the_total_limit() {
+    let mut bytes = two_aes_entries(600);
+    for central in records(&bytes, CENTRAL) {
+        put_u32(&mut bytes, central + 24, 3);
+    }
+    let case = Case::new(&bytes);
+    assert!(case.extract_with(Some(PASSWORD), 1000).is_err());
+    case.assert_nothing_extracted();
+}
+
+// ------------------------- truncated reads and compressed AES data ---
+
+#[test]
+fn truncated_read_of_an_aes_entry_checks_the_whole_entry_first() {
+    let content = vec![b'x'; 200_000];
+    let genuine = aes_zip(&content);
+    let read = |bytes: &[u8]| {
+        let case = Case::new(bytes);
+        let mut out = Vec::new();
+        ZipProvider::new()
+            .read(
+                &ArchiveReadRequest {
+                    location: Location::Archive {
+                        archive_path: case.archive.to_string_lossy().into_owned(),
+                        member_path: MemberPath::parse("secret.txt").unwrap(),
+                    },
+                    max_bytes: 10,
+                    password: Some(PASSWORD.to_owned()),
+                },
+                &mut |chunk| {
+                    out.extend_from_slice(chunk);
+                    Ok(())
+                },
+            )
+            .map(|truncated| (truncated, out))
+    };
+    assert_eq!(read(&genuine).unwrap(), (true, content[..10].to_vec()));
+    let mut tampered = genuine.clone();
+    let tag_end = records(&tampered, CENTRAL)[0];
+    tampered[tag_end - 1] ^= 0xff;
+    assert_eq!(read(&tampered).unwrap_err().code, Code::CorruptArchive);
+}
+
+#[test]
+fn deflated_aes_entry_with_a_wrong_authentication_code_is_refused() {
+    let mut w = ZipWriter::new(Cursor::new(Vec::new()));
+    w.start_file(
+        "secret.txt",
+        SimpleFileOptions::default()
+            .compression_method(CompressionMethod::Deflated)
+            .with_aes_encryption(AesMode::Aes256, PASSWORD),
+    )
+    .unwrap();
+    w.write_all(&b"balance: 100 USD\n".repeat(20_000)).unwrap();
+    let mut bytes = w.finish().unwrap().into_inner();
+    assert!(bytes.len() < 100_000, "deflated");
+    let genuine = Case::new(&bytes);
+    assert!(genuine.test_passes(Some(PASSWORD)));
+    genuine.extract_with(Some(PASSWORD), 1024 * 1024).unwrap();
+    let tag_end = records(&bytes, CENTRAL)[0];
+    bytes[tag_end - 1] ^= 0xff;
+    assert_refused(&Case::new(&bytes));
+}
+
 // -------------------------------------------------- name encodings ---
 
 /// A name without the UTF-8 flag that is not valid UTF-8 is still CP437, and the member can

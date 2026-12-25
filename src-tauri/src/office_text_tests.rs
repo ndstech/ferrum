@@ -814,6 +814,37 @@ fn o2b_a_small_fake_eocd_in_the_comment_does_not_hide_the_real_one() {
     );
 }
 
+/// The zip crate goes to the ZIP64 locator when ONLY the central directory size is saturated;
+/// the pre-check must follow it too and count the ZIP64 record.
+#[test]
+fn o2c_a_decoy_eocd_with_only_a_saturated_cd_size_is_followed_to_zip64() {
+    let mut bytes = docx(&p("x"));
+    let eocd64_at = bytes.len() as u64;
+    bytes.extend_from_slice(b"PK\x06\x06");
+    bytes.extend_from_slice(&44u64.to_le_bytes());
+    bytes.extend_from_slice(&[45, 0, 45, 0]); // versions
+    bytes.extend_from_slice(&[0; 8]); // disk numbers
+    bytes.extend_from_slice(&20_000u64.to_le_bytes());
+    bytes.extend_from_slice(&20_000u64.to_le_bytes());
+    bytes.extend_from_slice(&46u64.to_le_bytes());
+    bytes.extend_from_slice(&0u64.to_le_bytes());
+    bytes.extend_from_slice(b"PK\x06\x07");
+    bytes.extend_from_slice(&0u32.to_le_bytes());
+    bytes.extend_from_slice(&eocd64_at.to_le_bytes());
+    bytes.extend_from_slice(&1u32.to_le_bytes());
+    bytes.extend_from_slice(b"PK\x05\x06");
+    bytes.extend_from_slice(&[0; 4]); // disk numbers
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&1u16.to_le_bytes());
+    bytes.extend_from_slice(&u32::MAX.to_le_bytes()); // central directory size
+    bytes.extend_from_slice(&(u32::MAX - 1).to_le_bytes()); // offset: past the record
+    bytes.extend_from_slice(&0u16.to_le_bytes());
+    assert_eq!(
+        run(bytes, Format::Docx),
+        Err(OfficeError::Limit("jumlah entri zip"))
+    );
+}
+
 #[test]
 fn o2_zip64_eocd_is_read() {
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));

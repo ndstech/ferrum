@@ -989,3 +989,30 @@ fn a_folder_appearing_at_the_final_name_is_never_replaced() {
         }
     }
 }
+
+/// `max_total_bytes` is one budget for the job, also when no size is declared.
+#[test]
+fn extract_shares_the_total_limit_across_entries_of_unknown_size() {
+    let dest = std::env::temp_dir().join(format!("ferrum-total-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dest);
+    std::fs::create_dir_all(&dest).unwrap();
+    let mut small = limits();
+    small.max_entry_bytes = 1000;
+    small.max_total_bytes = 1000;
+    let plan = preflight(&[file("a", None), file("b", None)], &small).unwrap();
+    let result = archive_extract::extract(
+        &plan,
+        &dest,
+        &small,
+        Policy::Skip,
+        |_, out| {
+            let _ = out.write_all(&[0; 600]);
+            Ok(())
+        },
+        || false,
+    );
+    let b_written = dest.join("b").exists();
+    let _ = std::fs::remove_dir_all(&dest);
+    assert_eq!(result.unwrap_err().code, Code::LimitExceeded);
+    assert!(!b_written);
+}

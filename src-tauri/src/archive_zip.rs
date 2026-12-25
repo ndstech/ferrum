@@ -323,6 +323,7 @@ fn read_from(
         ));
     }
 
+    let encrypted = zip_file.encrypted();
     let mut remaining = request.max_bytes;
     let mut buf = [0u8; 64 * 1024];
     let mut truncated = false;
@@ -335,6 +336,11 @@ fn read_from(
                 .read(&mut probe)
                 .map_err(|e| ArchiveError::new(ArchiveErrorCode::CorruptArchive, e.to_string()))?
                 == 1;
+            // An encrypted member is authenticated only at its end: a prefix is returned
+            // only after the whole member has checked out.
+            if truncated && encrypted {
+                authenticate_rest(&mut zip_file, request.max_bytes.saturating_add(1))?;
+            }
             break;
         }
         let n = zip_file
@@ -347,6 +353,29 @@ fn read_from(
         remaining -= n as u64;
     }
     Ok(truncated)
+}
+
+/// Read (and discard) the rest of an encrypted member so that its authentication code is
+/// checked. `decoded` bytes were already read. Bounded by the per-entry extract limit and
+/// stopped by the cancel token.
+fn authenticate_rest(source: &mut impl Read, mut decoded: u64) -> Result<(), ArchiveError> {
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        crate::archive_contract::check_cancelled()?;
+        let n = source
+            .read(&mut buf)
+            .map_err(|e| ArchiveError::new(ArchiveErrorCode::CorruptArchive, e.to_string()))?;
+        if n == 0 {
+            return Ok(());
+        }
+        decoded = decoded.saturating_add(n as u64);
+        if decoded > crate::archive_extract::MAX_ENTRY_BYTES {
+            return Err(ArchiveError::new(
+                ArchiveErrorCode::LimitExceeded,
+                "Encrypted member is too large to authenticate",
+            ));
+        }
+    }
 }
 
 impl ArchiveProvider for ZipProvider {
@@ -435,8 +464,8 @@ impl ArchiveProvider for ZipProvider {
                 e.member_path = Some(name.clone());
                 e
             })?;
-            // Encrypted members: metadata degrades to central-directory name
-            // only; quotas then hold at stream time via the runtime writer.
+            // Encrypted members: the declared sizes are read raw (no password) so preflight
+            // can refuse an oversized archive; the runtime writer still enforces the quotas.
             let opened = archive.by_index(i);
             let opened = opened.map(|zf| {
                 (
@@ -459,14 +488,17 @@ impl ArchiveProvider for ZipProvider {
                             e.to_string(),
                         ));
                     }
+                    let raw = archive.by_index_raw(i).map_err(|e| {
+                        ArchiveError::new(ArchiveErrorCode::CorruptArchive, e.to_string())
+                    })?;
                     (
                         if name.ends_with('/') {
                             EntryKind::Directory
                         } else {
                             EntryKind::File
                         },
-                        None,
-                        None,
+                        Some(raw.size()),
+                        Some(raw.compressed_size()),
                         None,
                     )
                 }
